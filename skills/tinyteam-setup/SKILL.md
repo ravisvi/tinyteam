@@ -24,8 +24,8 @@ Use this skill whenever the user wants to set up, configure, or upgrade **TinyTe
 
 ## Step 3: Wire Thin Reusable GitHub Actions Workflow
 1. Copy `templates/caller-workflow.yml` into `<repo>/.github/workflows/tinyteam.yml`.
-2. Point `uses:` to `ravisvi/tinyteam/.github/workflows/reusable-*.yml@v0` (including `reusable-router.yml@v0` for `issue_comment` `@tt-<role>` / `/<role>` routing and `issues: [opened, labeled]` for immediate `triager` analysis).
-3. Ensure `developer` triggers ONLY on `state:approved` (or direct owner `@tt-developer`), and enforce owner-only approval (`github.actor == github.repository_owner`) whenever an issue carries `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or comes from an external untrusted author.
+2. Point `uses:` to `ravisvi/tinyteam/.github/workflows/reusable-*.yml@v0` (including `reusable-router.yml@v0` for `issue_comment` `/<role>` / `/tt <role>` slash-command routing and `issues: [opened, labeled]` for immediate `triager` analysis).
+3. Ensure `developer` triggers ONLY on `state:approved` (or direct owner `/developer` comment), and enforce owner-only approval (`github.actor == github.repository_owner`) whenever an issue carries `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or comes from an external untrusted author.
 
 ## Step 4: Bootstrap GitHub Labels & Milestones
 Run:
@@ -34,12 +34,15 @@ bash <plugin-dir>/scripts/bootstrap_github.sh <owner>/<repo>
 ```
 This idempotently creates all `agent:*`, `type:*` (including `type:team-tuning`), `scope:*`, `state:*`, `priority:*`, `human:*`, and `size:*` labels plus starter milestones (`v0-polish`, `v1-roadmap`, `v2-future`).
 
-## Step 5: Provision Isolated Per-Agent Workspaces & Antigravity Automations
-Create a dedicated git worktree workspace and scheduled automation (`<project>:<agent_name>` title & display name) for all 6 TinyTeam agents plus the hourly 0-token `<project>:dispatcher`:
+## Step 5: Provision Isolated Per-Agent Workspaces & Unified-Sidebar Automations
+Create a dedicated git worktree workspace and scheduled automation (`<project>:<agent_name>` title & display name) for all 6 TinyTeam agents plus the 5-minute 0-token `<project>:dispatcher`—all routed into the same Antigravity sidebar project via `--project-id "$ANTIGRAVITY_PROJECT_ID"`:
 ```bash
-python3 <plugin-dir>/scripts/setup_antigravity_automations.py --repo-root . --timezone America/Los_Angeles
+python3 <plugin-dir>/scripts/setup_antigravity_automations.py \
+  --repo-root . \
+  --project-id "$ANTIGRAVITY_PROJECT_ID" \
+  --timezone America/Los_Angeles
 ```
-- Each agent receives its own isolated workspace under `~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent_name>` so scheduled runs never interfere with the user's primary working tree.
+- Each agent receives its own isolated workspace under `~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent_name>` so runs never interfere with the user's primary working tree, while every conversation still appears neatly inside the same Antigravity project sidebar.
 - Agents automatically prefer project-local `.tinyteam/agents/<role>.md` overrides over shared plugin defaults when present.
 - Never enable automations automatically; direct the user to `[Open Automations Dashboard](sidecar://dashboard)` to toggle each `<project>:<agent_name>` automation and `<project>:dispatcher` on.
 

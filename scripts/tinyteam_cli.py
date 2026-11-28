@@ -264,9 +264,9 @@ def execute_triager_on_issue(
     hints = "\n".join(f"- {h}" for h in verdict_obj.get("implementation_hints", []))
     handoff_line = ""
     if verdict == "APPROVE":
-        handoff_line = "\n**Next Step:** @tt-developer — Approved and ready to implement!\n"
+        handoff_line = "\n**Next Step:** /developer — Approved and ready to implement!\n"
     elif verdict == "NEEDS_HUMAN_APPROVAL":
-        handoff_line = "\n**Next Step:** Awaiting repository owner approval before handing off to Developer (apply `state:approved` or mention the developer role to proceed).\n"
+        handoff_line = "\n**Next Step:** Awaiting repository owner approval before handing off to Developer (apply `state:approved` or comment `/developer` to proceed).\n"
     comment = (
         format_agent_signature("triager")
         + f"\n**Verdict:** `{verdict}` · **Priority:** `{add_labels[1]}` · **Size:** `{add_labels[2]}` · **Scope:** `{add_labels[3]}`\n"
@@ -337,8 +337,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--issue", type=int, default=0, help="Specific issue number to triage.")
     p_run.add_argument("--dry-run", action="store_true", help="Print actions without mutating GitHub.")
 
-    p_disp = sub.add_parser("dispatch", help="Poll GitHub for new issues and @tt-<role> / /<role> mentions on demand.")
+    p_disp = sub.add_parser("dispatch", help="Poll GitHub for new issues and /<role> slash commands on demand.")
     p_disp.add_argument("--repo-root", default=".")
+    p_disp.add_argument("--project-id", default=os.environ.get("ANTIGRAVITY_PROJECT_ID", ""))
     p_disp.add_argument("--launch", action="store_true", help="Launch Antigravity conversations immediately.")
     args = parser.parse_args(argv)
 
@@ -350,6 +351,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "dispatch":
         from dispatch_events import main as dispatch_main
         disp_argv = ["--repo-root", str(repo_root)]
+        if args.project_id:
+            disp_argv.extend(["--project-id", args.project_id])
         if args.launch:
             disp_argv.append("--launch")
         return dispatch_main(disp_argv)

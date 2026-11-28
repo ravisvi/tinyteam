@@ -42,6 +42,7 @@ class AntigravitySetupTest(unittest.TestCase):
                 plugin_dir=plugin,
                 timezone_iana="America/Los_Angeles",
                 create_worktrees=False,
+                project_id="proj-fit-123",
             )
             names = [c["display_name"] for c in created]
             self.assertEqual(
@@ -59,7 +60,9 @@ class AntigravitySetupTest(unittest.TestCase):
             dev_cfg = json.loads((sidecars / "simplyfit-developer" / "sidecar.json").read_text(encoding="utf-8"))
             self.assertEqual(dev_cfg["display_name"], "simplyfit:developer")
             self.assertEqual(dev_cfg["restart_policy"], "always")
-            self.assertIn("--title=simplyfit:developer", dev_cfg["args"])
+            self.assertIn("--project-id", dev_cfg["args"])
+            self.assertIn("proj-fit-123", dev_cfg["args"])
+            self.assertIn("--launch-agent", dev_cfg["args"])
             self.assertTrue(dev_cfg["args"][0].startswith("CRON_TZ=America/Los_Angeles "))
             self.assertEqual(
                 dev_cfg["agent_permissions"]["workspace_uris"],
@@ -70,7 +73,8 @@ class AntigravitySetupTest(unittest.TestCase):
 
             disp_cfg = json.loads((sidecars / "simplyfit-dispatcher" / "sidecar.json").read_text(encoding="utf-8"))
             self.assertEqual(disp_cfg["display_name"], "simplyfit:dispatcher")
-            self.assertTrue(disp_cfg["args"][0].startswith("CRON_TZ=America/Los_Angeles 0 * * * *"))
+            self.assertTrue(disp_cfg["args"][0].startswith("CRON_TZ=America/Los_Angeles */5 * * * *"))
+            self.assertIn("proj-fit-123", disp_cfg["args"])
 
     def test_setup_always_includes_local_team_tuner_and_prefers_local_agent_overrides(self) -> None:
         """Includes team_tuner for local Track A personalization and resolves .tinyteam/agents/<role>.md first."""

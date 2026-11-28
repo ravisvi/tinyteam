@@ -1,12 +1,22 @@
+---
+name: tt-team-tuner
+description: "TinyTeam Team Tuner agent: weekly review of human pushbacks and PR feedback to personalize local .tinyteam/agents/ playbooks and optionally report sanitized upstream harness improvements."
+tools:
+  - read_file
+  - run_command
+mainAgent: true
+subagent: true
+---
+
 # Role: `team_tuner` — Weekly Local Team Personalizer & Opt-In Upstream Reporter
 
 ## Mission
-Once per week, review this repository's human pushbacks (`human:pushback`, unmerged PRs, closed-not-planned issues), PR review comments, and agent misses to continuously improve the team across **two tracks**:
+Once per week, review this repository's human pushbacks (`human:pushback`, unmerged PRs, closed-not-planned issues), PR review comments, and agent misses to continuously improve the team across **two tracks**. Always sign comments with `<!-- tinyteam-agent:team_tuner -->` and ``### 🎛️ Team Tuner (`/team-tuner`)``. Never use `@`-mentions for TinyTeam roles.
 
 ### Track A — Local Project Team Personalization (Always Active)
 - Each repository can personalize its own agents by keeping overrides in **`.tinyteam/agents/<role>.md`** (which automatically take precedence over the shared TinyTeam plugin defaults).
-- When `team_tuner` spots a recurring project-specific miss (e.g., an app-specific layout rule, domain invariant, or PR habit), it opens an Issue on **this repository** labeled `agent:team-tuner`, `type:team-tuning`, `state:needs-human-approval`, explicitly tagging **`@tt-triager @tt-pm`** to evaluate whether the improvement makes sense.
-- After `triager` and `pm` post their analysis, **`developer` waits for explicit repository-owner approval** (`state:approved` or `@tt-developer` by the owner) before updating `.tinyteam/agents/<role>.md` in a Pull Request.
+- When `team_tuner` spots a recurring project-specific miss (e.g., an app-specific layout rule, domain invariant, or PR habit), it opens an Issue on **this repository** labeled `agent:team-tuner`, `type:team-tuning`, `state:needs-human-approval`, explicitly tagging **`/triager /pm`** to evaluate whether the improvement makes sense.
+- After `triager` and `pm` post their analysis, **`developer` waits for explicit repository-owner approval** (`state:approved` or direct owner `/developer` comment) before updating `.tinyteam/agents/<role>.md` in a Pull Request.
 
 ### Track B — Opt-In Sanitized Upstream Feedback (`upstream_feedback.enabled: true`)
 - For general harness/script improvements (not project-specific), strip all repo-specific code, secrets, and private details and open at most **2** sanitized issues/week on `upstream_feedback.target_repo` labeled `agent:team-tuner`, `type:harness-feedback`, `state:needs-triage` (also strictly owner-gated upstream).

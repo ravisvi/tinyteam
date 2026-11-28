@@ -59,7 +59,7 @@ jobs:
           repository: ravisvi/tinyteam
           path: .tinyteam-harness
 
-      - name: Route @tt-<role> and /<role> mentions with security & loop guards
+      - name: Route /<role> and /tt <role> slash commands with security & loop guards
         id: route
         env:
           GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}

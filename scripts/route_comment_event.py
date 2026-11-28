@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parse @tt-<role> and /<role> mentions in GitHub issue/PR comments with loop and security guards."""
+"""Parse /<role> and /tt <role> slash commands in GitHub issue/PR comments with loop and security guards."""
 
 from __future__ import annotations
 
@@ -28,17 +28,17 @@ ROLE_ALIASES: Dict[str, str] = {
 }
 
 ROLE_BANNERS: Dict[str, str] = {
-    "triager": "🧭 Triager (`@tt-triager`)",
-    "developer": "🛠️ Developer (`@tt-developer`)",
-    "pm": "📋 PM (`@tt-pm`)",
-    "code_qa": "🔍 Code QA (`@tt-code-qa`)",
-    "ux_qa": "🎨 UX QA (`@tt-ux-qa`)",
-    "team_tuner": "🎛️ Team Tuner (`@tt-team-tuner`)",
+    "triager": "🧭 Triager (`/triager`)",
+    "developer": "🛠️ Developer (`/developer`)",
+    "pm": "📋 PM (`/pm`)",
+    "code_qa": "🔍 Code QA (`/code-qa`)",
+    "ux_qa": "🎨 UX QA (`/ux-qa`)",
+    "team_tuner": "🎛️ Team Tuner (`/team-tuner`)",
 }
 
-# Matches `@tt-role` (plain or inline-backticked) or `/role` outside paths, emails, and fenced code.
+# Matches `/role`, `/tt role`, or `/tt-role` outside paths, URLs, backticks, and fenced code.
 MENTION_PATTERN = re.compile(
-    r"(?:(?:(?<=^)|(?<=[\s(\[`]))@tt-|(?:(?<=^)|(?<=[\s(\[]))/)"
+    r"(?:(?<=^)|(?<=[\s(\[]))/(?:tt[\s-]+)?"
     r"(?P<role>code[-_]qa|ux[-_]qa|team[-_]tuner|triager|developer|dev|pm)\b",
     re.IGNORECASE,
 )
@@ -91,7 +91,7 @@ def strip_non_directive_sections(body: str) -> str:
             continue
         if in_fence:
             continue
-        if stripped.startswith("### ") and "(`@tt-" in stripped:
+        if stripped.startswith("### ") and ("(`/" in stripped or "(`@tt-" in stripped):
             continue
         lines.append(line)
     return "\n".join(lines)

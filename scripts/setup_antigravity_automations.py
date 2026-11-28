@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -78,7 +79,7 @@ AGENT_SPECS: Sequence[AgentScheduleSpec] = (
     ),
 )
 
-DISPATCHER_CRON: str = "0 * * * *"
+DISPATCHER_CRON: str = "*/5 * * * *"
 
 
 def resolve_role_doc_path(workspace_path: Path, plugin_dir: Path, agent: str) -> Path:
@@ -174,7 +175,7 @@ def build_agent_prompt(
         f"2. Refresh from origin first (`git fetch origin && git checkout --detach origin/main`) so you never touch the user's main working copy.\n"
         f"3. Read `{workspace_path / '.tinyteam.yml'}`, `{workspace_path / config.rules_path}`, and your role spec (prefer project-local `{local_override}` if present, else `{role_doc}`).\n"
         f"4. Tag this conversation with `[\"tinyteam\", \"{project_slug}\", \"{title}\"]` via `ConversationService/UpdateConversation` (using `$ANTIGRAVITY_LS_ADDRESS` and `$ANTIGRAVITY_CONVERSATION_ID`) and keep its title `{title}`.\n"
-        f"5. Sign GitHub comments with `<!-- tinyteam-agent:{spec.agent} -->` and honor `@tt-<role>` / `/<role>` handoffs + `security:` guardrails.{java_hint} "
+        f"5. Sign GitHub comments with `<!-- tinyteam-agent:{spec.agent} -->` and honor `/<role>` / `/tt <role>` handoffs + `security:` guardrails (never use `@`-mentions for TinyTeam roles).{java_hint} "
         f"Summarize any created issues, verdicts, PRs, or 0-token skips clearly at the end."
     )
 
@@ -236,9 +237,12 @@ def build_automation_config(
     spec: AgentScheduleSpec,
     project_slug: str,
     config: TinyTeamConfig,
+    repo_root: Path,
     workspace_path: Path,
+    worktree_root: Path,
     plugin_dir: Path,
     timezone_iana: str,
+    project_id: str = "",
 ) -> Dict[str, object]:
     """Generate the Antigravity scheduled automation JSON dictionary for one agent.
 
@@ -246,15 +250,37 @@ def build_automation_config(
         spec: Role schedule metadata.
         project_slug: Normalized lowercase project slug.
         config: Loaded :class:`TinyTeamConfig`.
+        repo_root: Primary repository root directory.
         workspace_path: Agent's dedicated worktree path.
+        worktree_root: Base directory holding isolated per-agent worktrees.
         plugin_dir: Installed TinyTeam plugin directory path.
         timezone_iana: IANA timezone name (e.g., ``America/Los_Angeles``).
+        project_id: Optional Antigravity sidebar project UUID so conversations appear in the same sidebar.
     """
     title = build_agent_title(project_slug, spec.agent)
-    prompt = build_agent_prompt(spec, project_slug, config, workspace_path, plugin_dir)
-    return {
-        "builtin": "schedule",
-        "args": [
+    dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
+    grants = build_access_grants(spec, workspace_path, plugin_dir, config)
+    if project_id:
+        args: List[str] = [
+            f"CRON_TZ={timezone_iana} {spec.cron}",
+            "python3",
+            str(dispatcher_script),
+            "--repo-root",
+            str(repo_root),
+            "--worktree-root",
+            str(worktree_root),
+            "--plugin-dir",
+            str(plugin_dir),
+            "--project-id",
+            project_id,
+            "--launch-agent",
+            spec.agent,
+        ]
+        if "command(agentapi)" not in grants:
+            grants.append("command(agentapi)")
+    else:
+        prompt = build_agent_prompt(spec, project_slug, config, workspace_path, plugin_dir)
+        args = [
             f"CRON_TZ={timezone_iana} {spec.cron}",
             "agentapi",
             "new-conversation",
@@ -262,13 +288,16 @@ def build_automation_config(
             f"--title={title}",
             "--",
             prompt,
-        ],
+        ]
+    return {
+        "builtin": "schedule",
+        "args": args,
         "restart_policy": "always",
         "display_name": title,
         "description": f"{title} ({timezone_iana}) — {spec.summary}",
         "agent_permissions": {
             "workspace_uris": [f"file://{workspace_path}"],
-            "access_grants": build_access_grants(spec, workspace_path, plugin_dir, config),
+            "access_grants": grants,
         },
     }
 
@@ -280,8 +309,9 @@ def build_dispatcher_automation_config(
     worktree_root: Path,
     plugin_dir: Path,
     timezone_iana: str,
+    project_id: str = "",
 ) -> Dict[str, object]:
-    """Generate the hourly 0-token GitHub event dispatcher automation for ``project_slug``.
+    """Generate the 5-minute 0-token GitHub event dispatcher automation for ``project_slug``.
 
     Args:
         project_slug: Normalized lowercase project slug.
@@ -289,29 +319,33 @@ def build_dispatcher_automation_config(
         repo_root: Primary repository root directory.
         worktree_root: Directory holding isolated per-agent worktrees.
         plugin_dir: Installed TinyTeam plugin directory.
-        timezone_iana: IANA timezone for the hourly cron schedule.
+        timezone_iana: IANA timezone for the cron schedule.
+        project_id: Optional Antigravity sidebar project UUID for launched conversations.
     """
     title = build_agent_title(project_slug, "dispatcher")
     dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
+    args: List[str] = [
+        f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
+        "python3",
+        str(dispatcher_script),
+        "--repo-root",
+        str(repo_root),
+        "--worktree-root",
+        str(worktree_root),
+        "--plugin-dir",
+        str(plugin_dir),
+        "--launch",
+    ]
+    if project_id:
+        args.extend(["--project-id", project_id])
     return {
         "builtin": "schedule",
-        "args": [
-            f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
-            "python3",
-            str(dispatcher_script),
-            "--repo-root",
-            str(repo_root),
-            "--worktree-root",
-            str(worktree_root),
-            "--plugin-dir",
-            str(plugin_dir),
-            "--launch",
-        ],
+        "args": args,
         "restart_policy": "always",
         "display_name": title,
         "description": (
-            f"{title} ({timezone_iana}) — Hourly 0-token GitHub poller launching "
-            f"{project_slug}:<agent> conversations for new issues and @tt-<role> / /<role> mentions."
+            f"{title} ({timezone_iana}) — Every 5 min 0-token GitHub poller launching "
+            f"{project_slug}:<agent> conversations for new issues and /<role> slash commands."
         ),
         "agent_permissions": {
             "workspace_uris": [f"file://{repo_root}"],
@@ -334,6 +368,7 @@ def setup_project_automations(
     plugin_dir: Path,
     timezone_iana: str = DEFAULT_TIMEZONE,
     create_worktrees: bool = True,
+    project_id: str = "",
 ) -> List[Dict[str, str]]:
     """Provision isolated per-agent workspaces and Antigravity automations for a repository.
 
@@ -344,6 +379,7 @@ def setup_project_automations(
         plugin_dir: Installed TinyTeam plugin directory.
         timezone_iana: IANA timezone for cron schedules.
         create_worktrees: When True, creates actual git worktrees on disk.
+        project_id: Optional Antigravity sidebar project UUID so every agent runs in the same sidebar.
     """
     config = load_config(repo_root / ".tinyteam.yml")
     project_slug = normalize_project_slug(config.project_name)
@@ -355,7 +391,17 @@ def setup_project_automations(
         slug = f"{project_slug}-{spec.agent.replace('_', '-')}"
         target_dir = sidecars_dir / slug
         target_dir.mkdir(parents=True, exist_ok=True)
-        payload = build_automation_config(spec, project_slug, config, workspace_path, plugin_dir, timezone_iana)
+        payload = build_automation_config(
+            spec=spec,
+            project_slug=project_slug,
+            config=config,
+            repo_root=repo_root,
+            workspace_path=workspace_path,
+            worktree_root=worktree_root,
+            plugin_dir=plugin_dir,
+            timezone_iana=timezone_iana,
+            project_id=project_id,
+        )
         (target_dir / "sidecar.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         created.append({
             "id": slug,
@@ -363,9 +409,10 @@ def setup_project_automations(
             "workspace": str(workspace_path),
             "cron": f"CRON_TZ={timezone_iana} {spec.cron}",
             "model": spec.model,
+            "project_id": project_id,
         })
 
-    # Always create the hourly 0-token event dispatcher (polls new issues & @tt-*/slash mentions).
+    # Always create the 5-minute 0-token event dispatcher (polls new issues & /<role> slash commands).
     disp_slug = f"{project_slug}-dispatcher"
     disp_dir = sidecars_dir / disp_slug
     disp_dir.mkdir(parents=True, exist_ok=True)
@@ -376,6 +423,7 @@ def setup_project_automations(
         worktree_root=worktree_root,
         plugin_dir=plugin_dir,
         timezone_iana=timezone_iana,
+        project_id=project_id,
     )
     (disp_dir / "sidecar.json").write_text(json.dumps(disp_payload, indent=2) + "\n", encoding="utf-8")
     created.append({
@@ -384,6 +432,7 @@ def setup_project_automations(
         "workspace": str(repo_root),
         "cron": f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
         "model": "0-token-python",
+        "project_id": project_id,
     })
     return created
 
@@ -404,6 +453,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--sidecars-dir", default=DEFAULT_SIDECARS_DIR)
     parser.add_argument("--plugin-dir", default=DEFAULT_PLUGIN_DIR)
     parser.add_argument("--timezone", default=DEFAULT_TIMEZONE)
+    parser.add_argument(
+        "--project-id",
+        default=os.environ.get("ANTIGRAVITY_PROJECT_ID", ""),
+        help="Antigravity sidebar project UUID so all agents run inside the same sidebar project.",
+    )
     parser.add_argument("--no-worktrees", action="store_true", help="Skip git worktree creation (testing only).")
     args = parser.parse_args(argv)
 
@@ -414,6 +468,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         plugin_dir=Path(args.plugin_dir).resolve(),
         timezone_iana=args.timezone,
         create_worktrees=not args.no_worktrees,
+        project_id=args.project_id,
     )
     print(json.dumps(created, indent=2))
     return 0

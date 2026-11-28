@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-token local/hourly GitHub event dispatcher for Antigravity TinyTeam automations."""
+"""Zero-token local/5-min GitHub event dispatcher and Antigravity conversation launcher."""
 
 from __future__ import annotations
 
@@ -7,10 +7,13 @@ import argparse
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set
+import urllib.request
 
 from route_comment_event import DispatchTarget, count_trailing_agent_handoffs, route_comment_event
 from setup_antigravity_automations import (
@@ -62,12 +65,12 @@ def collect_pending_dispatches(
     processed_ids: Set[str],
     security: Optional[SecurityConfig] = None,
 ) -> List[tuple]:
-    """Scan open issues and PRs for untriaged new issues and unprocessed ``@tt-*`` / ``/<role>`` comments.
+    """Scan open issues and PRs for untriaged new issues and unprocessed ``/<role>`` comments.
 
     Args:
         open_issues_and_prs: GitHub issue/PR dicts containing ``number``, ``author``, ``labels``, ``comments``, and ``isPullRequest``.
         repo_owner: Repository owner GitHub login.
-        processed_ids: Set of previously handled event keys (``issue:<N>`` or ``comment:<id>:<agent>``).
+        processed_ids: Set of previously handled event keys (``issue-open:<N>`` or ``comment:<id>:<agent>``).
         security: Optional :class:`SecurityConfig` enforcing handoff caps and comment guards.
     """
     sec = security or SecurityConfig()
@@ -91,7 +94,7 @@ def collect_pending_dispatches(
             )
             dispatches.append((issue_key, target))
 
-        # 2. PR body mentions (e.g., developer tagging @tt-triager @tt-pm on PR creation)
+        # 2. PR body slash commands (e.g., developer tagging /triager /pm on PR creation)
         if is_pr and item.get("body"):
             pr_targets = route_comment_event(
                 issue_number=number,
@@ -110,7 +113,7 @@ def collect_pending_dispatches(
                 if key not in processed_ids:
                     dispatches.append((key, target))
 
-        # 3. Issue & PR comments tagging @tt-<role> or /<role>
+        # 3. Issue & PR comments containing /<role> or /tt <role>
         seen_bodies: List[str] = []
         for comment in item.get("comments", []):
             comment_id = str(comment.get("id") or comment.get("url") or hash(comment.get("body", "")))
@@ -159,7 +162,6 @@ def _should_triage_new_issue(item: Dict[str, Any], labels: Sequence[str], repo_o
     )
     if any(lbl in skip for lbl in labels):
         return False
-    # External newly opened issue on public repo also gets read-only triager analysis.
     return not any(
         "<!-- tinyteam-agent:triager -->" in str(c.get("body", ""))
         for c in item.get("comments", [])
@@ -195,14 +197,107 @@ def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
     return issues + prs
 
 
+def resolve_agentapi_bin() -> str:
+    """Resolve the absolute ``agentapi`` binary path for headless automation fallbacks."""
+    found = shutil.which("agentapi")
+    if found:
+        return found
+    return str(Path.home() / ".gemini" / "antigravity" / "bin" / "agentapi")
+
+
+def create_conversation_via_ls(
+    title: str,
+    model: str,
+    prompt: str,
+    project_id: str,
+    tags: Sequence[str],
+    ls_address: str,
+    csrf_token: str,
+) -> Dict[str, Any]:
+    """Create and start a conversation directly inside ``project_id`` via Antigravity ``ConversationService``.
+
+    Args:
+        title: Conversation title shown in the sidebar (e.g., ``simplyfit:developer``).
+        model: Model identifier or tier alias.
+        prompt: Initial task prompt sent to start the agent immediately.
+        project_id: Target Antigravity sidebar project UUID.
+        tags: Metadata tags attached to the conversation.
+        ls_address: Local Antigravity language server ``host:port``.
+        csrf_token: CSRF token from ``ANTIGRAVITY_CSRF_TOKEN``.
+    """
+    payload: Dict[str, Any] = {
+        "title": title,
+        "model": model,
+        "tags": list(tags),
+        "prompt": [{"text": prompt}],
+    }
+    if project_id:
+        payload["projectId"] = project_id
+    req = urllib.request.Request(
+        f"http://{ls_address}/product.v1.ConversationService/CreateConversation",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-antigravity-csrf-token": csrf_token,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def build_agent_launch_prompt(
+    target: DispatchTarget,
+    config: TinyTeamConfig,
+    workspace: Path,
+    role_doc: Path,
+    title: str,
+) -> str:
+    """Build a self-contained Antigravity prompt for ``target`` pinned to its isolated worktree.
+
+    Args:
+        target: Authorized :class:`DispatchTarget` describing the agent and task.
+        config: Loaded :class:`TinyTeamConfig`.
+        workspace: Dedicated git worktree directory owned by this agent.
+        role_doc: Resolved path to ``.tinyteam/agents/<role>.md`` or plugin default playbook.
+        title: Conversation title (``<project>:<agent>``).
+    """
+    java_hint = (
+        ' Use `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` when running `./gradlew`.'
+        if config.adapter.startswith("android")
+        else ""
+    )
+    if target.issue_number > 0:
+        kind = "PR" if target.is_pull_request else "Issue"
+        task_line = (
+            f"3. Handle {kind} #{target.issue_number} (trigger: `{target.trigger}`, actor: `{target.actor}`):\n"
+            f"   {target.instruction}\n"
+        )
+    else:
+        task_line = f"3. Execute your standard `{target.agent}` pass: {target.instruction}\n"
+
+    return (
+        f"You are TinyTeam agent `{target.agent}` (`{title}`) for `{config.project_name}`.\n"
+        f"1. Work strictly inside your isolated workspace `{workspace}` after `git fetch origin && git checkout --detach origin/main`.\n"
+        f"2. Read `{workspace / '.tinyteam.yml'}`, `{workspace / config.rules_path}`, and `{role_doc}`.\n"
+        f"{task_line}"
+        f"4. Sign every GitHub comment with `<!-- tinyteam-agent:{target.agent} -->` and your slash-command persona header (never use `@`-mentions for TinyTeam roles).\n"
+        f"   - If `triager` approves a valid current-scope issue, include `/developer` to hand off implementation.\n"
+        f"   - If `developer` opens/updates a PR, include `/triager /pm` for code and product review.{java_hint}\n"
+    )
+
+
 def launch_antigravity_conversation(
     target: DispatchTarget,
     config: TinyTeamConfig,
     repo_root: Path,
     worktree_root: Path,
     plugin_dir: Path,
-) -> None:
-    """Start a fresh Antigravity conversation titled ``<project>:<agent>`` in that agent's worktree.
+    project_id: str = "",
+    ls_launcher: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Start a fresh ``<project>:<agent>`` conversation inside ``project_id`` (falling back to ``agentapi``).
 
     Args:
         target: Authorized :class:`DispatchTarget` to execute.
@@ -210,6 +305,8 @@ def launch_antigravity_conversation(
         repo_root: Primary repository root directory.
         worktree_root: Base directory holding per-agent git worktrees.
         plugin_dir: Installed TinyTeam plugin directory.
+        project_id: Optional Antigravity sidebar project UUID (defaults to ``ANTIGRAVITY_PROJECT_ID``).
+        ls_launcher: Optional injectable launcher callable for unit testing.
     """
     project_slug = normalize_project_slug(config.project_name)
     workspace = build_agent_workspace_path(worktree_root, project_slug, target.agent)
@@ -218,38 +315,91 @@ def launch_antigravity_conversation(
     spec_map = {s.agent: s for s in AGENT_SPECS}
     model = spec_map[target.agent].model if target.agent in spec_map else "gemini-4-carbon-high"
     role_doc = resolve_role_doc_path(workspace, plugin_dir, target.agent)
-    kind = "PR" if target.is_pull_request else "Issue"
-    prompt = (
-        f"You are TinyTeam agent `{target.agent}` (`{title}`) for `{config.project_name}`.\n"
-        f"1. Work strictly inside your isolated workspace `{workspace}` after `git fetch origin && git checkout --detach origin/main`.\n"
-        f"2. Read `{workspace / '.tinyteam.yml'}`, `{workspace / config.rules_path}`, and `{role_doc}`.\n"
-        f"3. Handle {kind} #{target.issue_number} (trigger: `{target.trigger}`, actor: `{target.actor}`):\n"
-        f"   {target.instruction}\n"
-        f"4. Sign every GitHub comment with `<!-- tinyteam-agent:{target.agent} -->` and your persona header.\n"
-        f"   - If `triager` approves a valid current-scope issue, tag `@tt-developer` to start implementation.\n"
-        f"   - If `developer` opens/updates a PR, tag `@tt-triager @tt-pm` for review.\n"
-    )
+    prompt = build_agent_launch_prompt(target, config, workspace, role_doc, title)
+    tags = ["tinyteam", project_slug, title]
+
+    resolved_project_id = project_id or os.environ.get("ANTIGRAVITY_PROJECT_ID", "")
+    ls_address = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
+    csrf_token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")
+    if ls_address and csrf_token:
+        launcher = ls_launcher or create_conversation_via_ls
+        resp = launcher(
+            title=title,
+            model=model,
+            prompt=prompt,
+            project_id=resolved_project_id,
+            tags=tags,
+            ls_address=ls_address,
+            csrf_token=csrf_token,
+        )
+        conv = resp.get("conversation", {})
+        return {
+            "transport": "ConversationService",
+            "conversation_id": conv.get("id", ""),
+            "project_id": resolved_project_id,
+            "title": title,
+        }
+
     subprocess.check_call(
-        ["agentapi", "new-conversation", f"--model={model}", f"--title={title}", "--", prompt]
+        [resolve_agentapi_bin(), "new-conversation", f"--model={model}", f"--title={title}", "--", prompt]
     )
+    return {
+        "transport": "agentapi",
+        "conversation_id": "",
+        "project_id": resolved_project_id,
+        "title": title,
+    }
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """CLI entrypoint checking for new issues / mentions and optionally launching Antigravity runs.
+    """CLI entrypoint polling GitHub events or directly launching a single TinyTeam agent in the sidebar.
 
     Args:
         argv: Optional CLI arguments (defaults to ``sys.argv[1:]``).
     """
-    parser = argparse.ArgumentParser(description="0-token GitHub issue/comment event dispatcher for TinyTeam.")
+    parser = argparse.ArgumentParser(description="0-token GitHub issue/comment dispatcher and agent launcher.")
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--worktree-root", default=str(DEFAULT_WORKTREE_ROOT))
     parser.add_argument("--plugin-dir", default=DEFAULT_PLUGIN_DIR)
-    parser.add_argument("--launch", action="store_true", help="Launch Antigravity conversations via agentapi.")
+    parser.add_argument("--project-id", default=os.environ.get("ANTIGRAVITY_PROJECT_ID", ""))
+    parser.add_argument("--launch", action="store_true", help="Launch Antigravity conversations for pending events.")
     parser.add_argument("--mark-processed", action="store_true", help="Record dispatched events in state cursor.")
+    parser.add_argument("--launch-agent", default="", help="Directly launch one role (code_qa, ux_qa, pm, triager, developer, team_tuner).")
+    parser.add_argument("--issue", default="", help="Optional issue/PR number for --launch-agent.")
+    parser.add_argument("--instruction", default="", help="Optional directive text for --launch-agent.")
     args = parser.parse_args(argv)
 
     repo_root = Path(args.repo_root).resolve()
     config = load_config(repo_root / ".tinyteam.yml")
+    worktree_root = Path(args.worktree_root).resolve()
+    plugin_dir = Path(args.plugin_dir).resolve()
+
+    if args.launch_agent:
+        issue_num = int(str(args.issue).lstrip("#")) if str(args.issue).lstrip("#").isdigit() else 0
+        default_instr = (
+            f"Inspect and act on #{issue_num} following your role playbook."
+            if issue_num > 0
+            else f"Run your scheduled/on-demand {args.launch_agent} pass on {config.project_name}."
+        )
+        target = DispatchTarget(
+            agent=args.launch_agent,
+            issue_number=issue_num,
+            is_pull_request=False,
+            trigger="direct_launch",
+            actor=os.environ.get("USER", "owner"),
+            instruction=args.instruction or default_instr,
+        )
+        launch_info = launch_antigravity_conversation(
+            target=target,
+            config=config,
+            repo_root=repo_root,
+            worktree_root=worktree_root,
+            plugin_dir=plugin_dir,
+            project_id=args.project_id,
+        )
+        print(json.dumps({"launched": target.agent, **launch_info}, indent=2))
+        return 0
+
     repo = detect_repo_slug(repo_root)
     owner = repo.split("/", 1)[0]
     state_path = repo_root / ".tinyteam-metrics" / "dispatcher_state.json"
@@ -265,17 +415,19 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     output_events = []
     for key, target in pending:
+        launch_info: Dict[str, Any] = {}
         if args.launch:
-            launch_antigravity_conversation(
+            launch_info = launch_antigravity_conversation(
                 target=target,
                 config=config,
                 repo_root=repo_root,
-                worktree_root=Path(args.worktree_root).resolve(),
-                plugin_dir=Path(args.plugin_dir).resolve(),
+                worktree_root=worktree_root,
+                plugin_dir=plugin_dir,
+                project_id=args.project_id,
             )
         if args.launch or args.mark_processed:
             processed_list.append(key)
-        output_events.append({"event_key": key, **asdict(target)})
+        output_events.append({"event_key": key, **asdict(target), **launch_info})
 
     if args.launch or args.mark_processed:
         save_dispatcher_state(state_path, processed_list)
