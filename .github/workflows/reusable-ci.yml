@@ -42,12 +42,12 @@ jobs:
           print(f"diff_dir={c.screenshots_diff_dir}")
           PY
 
-      - name: Set up JDK 17 (Android adapters)
+      - name: Set up JDK 21 (Android adapters)
         if: startsWith(steps.cfg.outputs.adapter, 'android')
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Setup Gradle cache (Android adapters)
         if: startsWith(steps.cfg.outputs.adapter, 'android')
