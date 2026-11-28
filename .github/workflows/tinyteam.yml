@@ -38,5 +38,5 @@ jobs:
     if: github.event_name == 'issues' && github.event.label.name == 'state:approved'
     uses: ./.github/workflows/reusable-developer.yml
     with:
-      issue_number: ${{ github.event.issue.number }}
+      issue_number: ${{ format('{0}', github.event.issue.number || inputs.issue_number || '') }}
     secrets: inherit

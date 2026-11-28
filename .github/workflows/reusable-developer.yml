@@ -5,8 +5,9 @@ on:
     inputs:
       issue_number:
         description: "Approved GitHub issue number"
-        required: true
+        required: false
         type: string
+        default: ""
       config_path:
         description: "Path to .tinyteam.yml in the calling repository"
         required: false

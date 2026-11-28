@@ -63,12 +63,12 @@ jobs:
     uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
     with:
       agent: triager
-      issue_number: ${{ github.event.issue.number || inputs.issue_number }}
+      issue_number: ${{ format('{0}', github.event.issue.number || inputs.issue_number || '') }}
     secrets: inherit
 
   developer:
     if: (github.event_name == 'issues' && github.event.label.name == 'state:approved') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'developer')
     uses: ravisvi/tinyteam/.github/workflows/reusable-developer.yml@v0
     with:
-      issue_number: ${{ github.event.issue.number || inputs.issue_number }}
+      issue_number: ${{ format('{0}', github.event.issue.number || inputs.issue_number || '') }}
     secrets: inherit
