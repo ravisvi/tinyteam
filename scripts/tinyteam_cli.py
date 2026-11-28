@@ -242,9 +242,10 @@ def execute_triager_on_issue(
     verdict = str(verdict_obj.get("verdict", "NEEDS_HUMAN_APPROVAL")).upper()
 
     # Enforce hard prompt-injection invariant regardless of LLM output.
-    if any(lbl in ("agent:team-tuner", "agent:retro", "type:harness-feedback") for lbl in labels) or (
-        author.lower() != owner.lower() and verdict == "APPROVE"
-    ):
+    if any(
+        lbl in ("agent:team-tuner", "agent:retro", "type:harness-feedback", "type:team-tuning")
+        for lbl in labels
+    ) or (author.lower() != owner.lower() and verdict == "APPROVE"):
         verdict = "NEEDS_HUMAN_APPROVAL"
 
     state_label = {
@@ -263,9 +264,9 @@ def execute_triager_on_issue(
     hints = "\n".join(f"- {h}" for h in verdict_obj.get("implementation_hints", []))
     handoff_line = ""
     if verdict == "APPROVE":
-        handoff_line = "\n**Next Step:** `@tt-developer` — Approved and ready to implement!\n"
+        handoff_line = "\n**Next Step:** @tt-developer — Approved and ready to implement!\n"
     elif verdict == "NEEDS_HUMAN_APPROVAL":
-        handoff_line = "\n**Next Step:** Awaiting repository owner review. Reply `@tt-developer` or apply `state:approved` to proceed.\n"
+        handoff_line = "\n**Next Step:** Awaiting repository owner approval before handing off to Developer (apply `state:approved` or mention the developer role to proceed).\n"
     comment = (
         format_agent_signature("triager")
         + f"\n**Verdict:** `{verdict}` · **Priority:** `{add_labels[1]}` · **Size:** `{add_labels[2]}` · **Scope:** `{add_labels[3]}`\n"

@@ -36,9 +36,10 @@ ROLE_BANNERS: Dict[str, str] = {
     "team_tuner": "🎛️ Team Tuner (`@tt-team-tuner`)",
 }
 
-# Matches `@tt-role` or `/role` outside email addresses and code spans.
+# Matches `@tt-role` (plain or inline-backticked) or `/role` outside paths, emails, and fenced code.
 MENTION_PATTERN = re.compile(
-    r"(?:(?<=^)|(?<=[\s(\[]))(?P<prefix>@tt-|/)(?P<role>code[-_]qa|ux[-_]qa|team[-_]tuner|triager|developer|dev|pm)\b",
+    r"(?:(?:(?<=^)|(?<=[\s(\[`]))@tt-|(?:(?<=^)|(?<=[\s(\[]))/)"
+    r"(?P<role>code[-_]qa|ux[-_]qa|team[-_]tuner|triager|developer|dev|pm)\b",
     re.IGNORECASE,
 )
 

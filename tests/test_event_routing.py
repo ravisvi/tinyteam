@@ -23,7 +23,7 @@ class EventRoutingTest(unittest.TestCase):
         """Parses @tt-triager and /pm while ignoring agent headers, telemetry, and fenced code."""
         body = (
             format_agent_signature("developer")
-            + "\nPR is ready!\n@tt-triager and /pm please review this PR.\n"
+            + "\nPR is ready!\n`@tt-triager` and /pm please review this PR (ignore `/dev/null`).\n"
             + "```bash\n/code-qa should be ignored\n```\n"
             + "<!-- tinyteam-telemetry -->\n@tt-ux-qa ignored in telemetry\n"
         )
