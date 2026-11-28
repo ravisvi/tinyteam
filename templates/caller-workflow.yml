@@ -25,6 +25,11 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
 jobs:
   ci:
     if: github.event_name == 'pull_request' || github.event_name == 'push'

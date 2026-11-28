@@ -36,6 +36,10 @@ jobs:
   # Prompt-injection safeguard: retro/external issues NEVER auto-trigger developer without owner approval.
   developer-gate-check:
     if: github.event_name == 'issues' && github.event.label.name == 'state:approved'
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     uses: ./.github/workflows/reusable-developer.yml
     with:
       issue_number: ${{ format('{0}', github.event.issue.number || inputs.issue_number || '') }}
