@@ -11,7 +11,7 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
-KNOWN_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "triager", "developer", "retro")
+KNOWN_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "triager", "developer", "team_tuner")
 
 
 @dataclass
@@ -71,7 +71,7 @@ def _detect_agent_from_labels(labels: Sequence[str]) -> Optional[str]:
         "agent:pm": "pm",
         "agent:triager": "triager",
         "agent:developer": "developer",
-        "agent:retro": "retro",
+        "agent:team-tuner": "team_tuner",
     }
     for label in labels:
         if label in mapping:

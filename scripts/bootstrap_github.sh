@@ -27,7 +27,7 @@ create_label "agent:ux-qa" "5319E7" "Filed by TinyTeam ux_qa agent"
 create_label "agent:pm" "0E8A16" "Filed by TinyTeam pm agent"
 create_label "agent:triager" "FBCA04" "Reviewed by TinyTeam triager agent"
 create_label "agent:developer" "0052CC" "Implemented by TinyTeam developer agent"
-create_label "agent:retro" "D93F0B" "Sanitized harness feedback from TinyTeam retro agent"
+create_label "agent:team-tuner" "D93F0B" "Weekly sanitized harness feedback from TinyTeam team_tuner agent"
 
 # Type labels
 create_label "type:bug" "B60205" "Verified software bug"

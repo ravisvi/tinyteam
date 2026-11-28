@@ -19,8 +19,8 @@ from tinyteam_config import TinyTeamConfig, load_config
 from update_metrics_dashboard import load_usage_records
 
 
-SENSITIVE_RETRO_LABELS: Tuple[str, ...] = ("agent:retro", "type:harness-feedback")
-DISCOVERY_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "retro")
+SENSITIVE_TUNER_LABELS: Tuple[str, ...] = ("agent:team-tuner", "agent:retro", "type:harness-feedback")
+DISCOVERY_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "team_tuner")
 
 # Approximate USD per 1M tokens (input, output) for soft budget accounting.
 MODEL_RATES_PER_MILLION: Dict[str, Tuple[float, float]] = {
@@ -102,11 +102,11 @@ def can_developer_run_on_issue(
     owner_lc = repository_owner.lower()
     actor_lc = approving_actor.lower()
     author_lc = issue_author.lower()
-    is_retro_issue = any(label in SENSITIVE_RETRO_LABELS for label in issue_labels)
-    if is_retro_issue and actor_lc != owner_lc:
+    is_tuner_issue = any(label in SENSITIVE_TUNER_LABELS for label in issue_labels)
+    if is_tuner_issue and actor_lc != owner_lc:
         return RunDecision(
             False,
-            "Prompt-injection guard: retro/harness-feedback issues require explicit repository owner approval.",
+            "Prompt-injection guard: team_tuner/harness-feedback issues require explicit repository owner approval.",
         )
     if author_lc != owner_lc and actor_lc != owner_lc:
         return RunDecision(
@@ -176,7 +176,7 @@ def resolve_model_pool(agent: str, config: TinyTeamConfig, stage: str = "primary
     """Resolve the ordered primary + failover model list for ``agent`` and ``stage``.
 
     Args:
-        agent: Agent identifier (``code_qa``, ``ux_qa``, ``pm``, ``triager``, ``developer``, ``retro``).
+        agent: Agent identifier (``code_qa``, ``ux_qa``, ``pm``, ``triager``, ``developer``, ``team_tuner``).
         config: Loaded :class:`TinyTeamConfig`.
         stage: ``primary`` or ``plan`` (for ``developer`` Stage 1 planning).
     """
@@ -185,7 +185,7 @@ def resolve_model_pool(agent: str, config: TinyTeamConfig, stage: str = "primary
         "ux_qa": "scanner",
         "pm": "planner",
         "triager": "triager",
-        "retro": "retro",
+        "team_tuner": "team_tuner",
         "developer": "planner" if stage == "plan" else "coder",
     }
     role_key = role_map.get(agent, "coder")

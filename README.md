@@ -2,7 +2,7 @@
 
 > **Drop a tiny autonomous product & engineering team into any GitHub repository.**
 
-TinyTeam is an open-source **Antigravity / Jetski Plugin** and **GitHub Actions harness** that wires a disciplined 5-agent team (plus an opt-in self-improvement `retro` agent) directly onto your GitHub Issues and Pull Requests—running unattended on serverless GitHub Actions even when your laptop lid is closed.
+TinyTeam is an open-source **Antigravity / Jetski Plugin** and **GitHub Actions harness** that wires a disciplined 5-agent team (plus an opt-in weekly `team_tuner` agent) directly onto your GitHub Issues and Pull Requests—running unattended on serverless GitHub Actions even when your laptop lid is closed.
 
 ---
 
@@ -15,7 +15,7 @@ TinyTeam is an open-source **Antigravity / Jetski Plugin** and **GitHub Actions 
 | **`pm`** | Syncs your PRD into GitHub Feature Requests & flags high-utility usability gaps | Weekly (low-noise; 0 issues allowed) | Flagship planner (`Neon High` / `Pro`) |
 | **`triager`** | Skeptical Staff Engineer + PM gatekeeper that verifies issues & weeds out false positives | Event-driven on `state:needs-triage` | High-reasoning verifier (`Carbon High` / `Pro`) |
 | **`developer`** | Plans complex/FR work, implements fixes + unit/regression/UI tests, attaches test reports & Before/After visual diffs, and opens PRs | Event-driven on `state:approved` | 2-Stage: Plan (`Neon High`) → Code (`Hydrogen High` / `Opus Med`) |
-| **`retro`** *(opt-in)* | Tracks human pushbacks & PR review friction; reports sanitized harness improvements upstream | Weekly (off by default) | High-reasoning synthesizer (`Argon High` / `Pro`) |
+| **`team_tuner`** *(opt-in)* | Tracks human pushbacks & PR review friction; reports sanitized harness improvements upstream | Weekly (off by default; 0-token skip if idle) | Flagship synthesizer (`Neon High` → `Carbon High`) |
 
 ---
 
@@ -29,7 +29,7 @@ TinyTeam is an open-source **Antigravity / Jetski Plugin** and **GitHub Actions 
   - **Built-in Token & Human-Effectiveness Dashboard** tracking per-agent tokens, estimated USD, `triager` precision, human pushbacks, and human-commented PR rates.
 - **Prompt-Injection Safe by Default:**
   - `developer` never auto-merges PRs and opens a **Draft PR + Explicit Approval Banner** when a change exceeds your `.tinyteam.yml` thresholds (default: `> 6 files`, `> 1,000 net LOC`, or protected paths).
-  - Any `type:harness-feedback`, `agent:retro`, or external-user issue **never** triggers `developer` automatically—explicit repository-owner approval (`github.actor == github.repository_owner`) is enforced at the workflow level.
+  - Any `type:harness-feedback`, `agent:team-tuner`, or external-user issue **never** triggers `developer` automatically—explicit repository-owner approval (`github.actor == github.repository_owner`) is enforced at the workflow level.
 
 ---
 
@@ -50,7 +50,7 @@ In **Settings → Secrets and variables → Actions**:
 - `GEMINI_API_KEY` — Gemini API key for cloud runs.
 - `TINYTEAM_PAT` — Fine-grained PAT scoped to your repo (`Issues`, `Pull Requests`, `Contents`, `Workflows`) so agent label transitions trigger downstream workflows and CI checks.
 - `ANTHROPIC_API_KEY` *(optional)* — For Claude failover models.
-- `TINYTEAM_UPSTREAM_PAT` *(optional, opt-in only)* — Only if you enable `upstream_feedback.enabled: true` for `retro`.
+- `TINYTEAM_UPSTREAM_PAT` *(optional, opt-in only)* — Only if you enable `upstream_feedback.enabled: true` for `team_tuner`.
 
 ### 3. Bootstrap GitHub Labels & Milestones
 ```bash

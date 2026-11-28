@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       agent:
-        description: "Agent role to execute (code_qa, ux_qa, pm, triager, retro)"
+        description: "Agent role to execute (code_qa, ux_qa, pm, triager, team_tuner)"
         required: true
         type: string
       issue_number:
@@ -69,7 +69,7 @@ jobs:
           echo "- **Reason:** $REASON" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Update 0-token human feedback & token metrics snapshot
-        if: inputs.agent == 'retro' || inputs.agent == 'pm'
+        if: inputs.agent == 'team_tuner' || inputs.agent == 'pm'
         env:
           GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
         run: |

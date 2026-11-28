@@ -9,7 +9,7 @@ Independently verify every open `state:needs-triage` issue against the live code
 
 ## Verdict Rules
 - **APPROVE (`state:approved` + `size:S|M|L`):** Verified real bug/UX defect or high-ROI `scope:current` FR within normal scope thresholds.
-  - **CRITICAL SECURITY EXCEPTION:** If the issue has `agent:retro`, `type:harness-feedback`, or was authored by a non-owner external user on a public repo, **NEVER apply `state:approved`**. Post your analysis and apply **`state:needs-human-approval`** instead!
+  - **CRITICAL SECURITY EXCEPTION:** If the issue has `agent:team-tuner`, `type:harness-feedback`, or was authored by a non-owner external user on a public repo, **NEVER apply `state:approved`**. Post your analysis and apply **`state:needs-human-approval`** instead!
 - **PUSHBACK (`state:pushback`):** False positive, already fixed, duplicate, violates `AGENTS.md` guardrails, or low utility. Leave open 7 days so a human can overrule if desired.
 - **ESCALATE (`state:needs-human-approval`):** Valid idea, but exceeds `oversized_pr` thresholds (`> 6 files`, `> 1,000 net LOC`, protected paths, schema migration, or `scope:backlog`).
 

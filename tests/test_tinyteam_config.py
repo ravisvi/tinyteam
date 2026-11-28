@@ -15,7 +15,7 @@ class TinyTeamConfigTest(unittest.TestCase):
     """Tests parsing, defaults, and validation of `.tinyteam.yml` files."""
 
     def test_load_template_config_enforces_zero_dollar_and_opt_out_defaults(self) -> None:
-        """Template `.tinyteam.yml` defaults to $0 budget, 1000 LOC cap, and retro opt-out."""
+        """Template `.tinyteam.yml` defaults to $0 budget, 1000 LOC cap, and team_tuner opt-out."""
         repo_root = Path(__file__).resolve().parents[1]
         cfg = load_config(repo_root / "templates" / "tinyteam.yml")
         self.assertEqual(cfg.monthly_budget_usd, 0.0)

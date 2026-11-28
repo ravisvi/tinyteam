@@ -37,12 +37,12 @@ class TinyTeamConfig:
         max_files: Maximum modified source files before flagging oversized PR.
         max_net_loc: Maximum net lines changed before flagging oversized PR.
         protected_paths: Repo-relative paths that always trigger human approval.
-        models: Mapping of logical model roles (``scanner``, ``planner``, ``triager``, ``coder``, ``retro``).
+        models: Mapping of logical model roles (``scanner``, ``planner``, ``triager``, ``coder``, ``team_tuner``).
         failover_chain: Ordered list of fallback model identifiers on quota errors.
         monthly_budget_usd: Soft monthly spend ceiling in USD (``0.0`` = opt-in guard).
         max_tokens_per_run: Hard per-run token cap.
-        upstream_feedback_enabled: Whether opt-in ``retro`` feedback reporting is active.
-        upstream_target_repo: GitHub ``owner/repo`` receiving sanitized ``retro`` feedback.
+        upstream_feedback_enabled: Whether opt-in weekly ``team_tuner`` feedback reporting is active.
+        upstream_target_repo: GitHub ``owner/repo`` receiving sanitized ``team_tuner`` feedback.
         upstream_mode: Upstream submission mode (``issue`` or ``issue_and_draft_pr``).
     """
 

@@ -5,7 +5,7 @@ description: Onboard any GitHub repository to TinyTeam — inspects the project 
 
 # TinyTeam Repository Setup Skill
 
-Use this skill whenever the user wants to set up, configure, or upgrade **TinyTeam** (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, and optional `retro`) on a GitHub repository.
+Use this skill whenever the user wants to set up, configure, or upgrade **TinyTeam** (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, and optional `team_tuner`) on a GitHub repository.
 
 ## Step 1: Inspect the Target Repository
 1. Detect the GitHub slug (`git remote get-url origin`) and verify `gh auth status`.
@@ -15,7 +15,7 @@ Use this skill whenever the user wants to set up, configure, or upgrade **TinyTe
    - Build command, unit/UI test command, JUnit XML output directory, and UI screenshot directory.
 3. Confirm with the user:
    - Monthly soft budget cap in `.tinyteam.yml` (template defaults to `$0.0` so spend is explicit).
-   - Whether `upstream_feedback.enabled` (`retro` agent) should stay `false` (default) or `true`.
+   - Whether `upstream_feedback.enabled` (`team_tuner` agent) should stay `false` (default) or `true`.
 
 ## Step 2: Generate `.tinyteam.yml`
 1. Copy `templates/tinyteam.yml` from this plugin into `<repo>/.tinyteam.yml`.
@@ -25,7 +25,7 @@ Use this skill whenever the user wants to set up, configure, or upgrade **TinyTe
 ## Step 3: Wire Thin Reusable GitHub Actions Workflow
 1. Copy `templates/caller-workflow.yml` into `<repo>/.github/workflows/tinyteam.yml`.
 2. Point `uses:` to `ravisvi/tinyteam/.github/workflows/reusable-*.yml@v0` (or `@main` during development).
-3. Ensure `developer` triggers ONLY on `state:approved`, and enforce owner-only approval (`github.actor == github.repository_owner`) whenever an issue carries `agent:retro`, `type:harness-feedback`, or comes from an external untrusted author.
+3. Ensure `developer` triggers ONLY on `state:approved`, and enforce owner-only approval (`github.actor == github.repository_owner`) whenever an issue carries `agent:team-tuner`, `type:harness-feedback`, or comes from an external untrusted author.
 
 ## Step 4: Bootstrap GitHub Labels & Milestones
 Run:

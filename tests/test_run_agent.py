@@ -46,10 +46,10 @@ def _sample_config(budget_usd: float = 5.0) -> TinyTeamConfig:
 class RunAgentTest(unittest.TestCase):
     """Tests prompt-injection safety, budget limits, diff skipping, and failover."""
 
-    def test_retro_issue_is_blocked_without_explicit_owner_approval(self) -> None:
-        """Retro / harness-feedback issues NEVER auto-trigger developer via triager bot."""
+    def test_team_tuner_issue_is_blocked_without_explicit_owner_approval(self) -> None:
+        """team_tuner / harness-feedback issues NEVER auto-trigger developer via triager bot."""
         blocked = can_developer_run_on_issue(
-            issue_labels=["agent:retro", "type:harness-feedback", "state:approved"],
+            issue_labels=["agent:team-tuner", "type:harness-feedback", "state:approved"],
             issue_author="ravisvi",
             approving_actor="github-actions[bot]",
             repository_owner="ravisvi",
@@ -58,7 +58,7 @@ class RunAgentTest(unittest.TestCase):
         self.assertIn("Prompt-injection guard", blocked.reason)
 
         allowed = can_developer_run_on_issue(
-            issue_labels=["agent:retro", "type:harness-feedback", "state:approved"],
+            issue_labels=["agent:team-tuner", "type:harness-feedback", "state:approved"],
             issue_author="external-user",
             approving_actor="ravisvi",
             repository_owner="ravisvi",

@@ -32,7 +32,7 @@ models:
   planner: gemini-2.5-pro
   triager: gemini-2.5-pro
   coder: gemini-2.5-pro
-  retro: gemini-2.5-pro
+  team_tuner: gemini-2.5-pro
   failover_chain:
     - gemini-2.5-pro
     - gemini-2.5-flash

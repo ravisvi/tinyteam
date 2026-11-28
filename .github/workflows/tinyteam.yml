@@ -33,7 +33,7 @@ jobs:
           python3 -m py_compile scripts/*.py
           python3 -m unittest discover -s tests -v
 
-  # Prompt-injection safeguard: retro/external issues NEVER auto-trigger developer without owner approval.
+  # Prompt-injection safeguard: team_tuner/external issues NEVER auto-trigger developer without owner approval.
   developer-gate-check:
     if: github.event_name == 'issues' && github.event.label.name == 'state:approved'
     permissions:
