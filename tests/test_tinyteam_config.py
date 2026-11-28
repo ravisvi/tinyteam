@@ -30,7 +30,10 @@ class TinyTeamConfigTest(unittest.TestCase):
         cfg = load_config(repo_root / ".tinyteam.yml")
         self.assertEqual(cfg.project_name, "tinyteam")
         self.assertIn("scripts/run_agent.py", cfg.protected_paths)
-        self.assertEqual(cfg.failover_chain, ("gemini-2.5-pro", "gemini-2.5-flash"))
+        self.assertEqual(
+            cfg.failover_chain,
+            ("gemini-4-carbon", "gemini-4-neon", "gemini-4-argon", "gemini-4-hydrogen", "gemini-3.8-flash"),
+        )
 
     def test_parse_simple_yaml_handles_comments_quotes_and_empty_lists(self) -> None:
         """Parser strips inline comments outside quotes and preserves empty lists."""

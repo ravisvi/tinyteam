@@ -24,6 +24,11 @@ DISCOVERY_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "team_tuner")
 
 # Approximate USD per 1M tokens (input, output) for soft budget accounting.
 MODEL_RATES_PER_MILLION: Dict[str, Tuple[float, float]] = {
+    "gemini-4-neon": (2.00, 12.0),
+    "gemini-4-carbon": (1.50, 10.0),
+    "gemini-4-argon": (1.25, 10.0),
+    "gemini-4-hydrogen": (0.50, 3.00),
+    "gemini-3.8-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.0),
     "gemini-2.5-flash": (0.15, 0.60),
     "claude-sonnet": (3.00, 15.0),
@@ -223,7 +228,7 @@ def invoke_with_failover(
         except Exception as exc:  # noqa: BLE001
             last_error = exc
             msg = str(exc).lower()
-            if "429" in msg or "resource_exhausted" in msg or "quota" in msg:
+            if any(tok in msg for tok in ("429", "404", "503", "resource_exhausted", "quota", "not found")):
                 continue
             raise
     raise RuntimeError(f"All models in failover pool exhausted: {last_error}")
