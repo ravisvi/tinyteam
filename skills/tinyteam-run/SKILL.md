@@ -16,7 +16,9 @@ Use this skill whenever the developer wants to run **TinyTeam** on demand right 
    ```bash
    python3 ~/.gemini/config/plugins/tinyteam/scripts/tinyteam_cli.py dispatch --repo-root . --project-id "${ANTIGRAVITY_PROJECT_ID:-}" --launch
    ```
-3. **Launch any specific agent directly in the current sidebar project:**
+3. **Run any specific role directly in this conversation (default):**
+   - Follow the role's playbook directly in the current conversation (prefer `.tinyteam/agents/<role>.md` if present, else `~/.gemini/config/plugins/tinyteam/agents/<role>.md`), or invoke `/tt-code-qa`, `/tt-ux-qa`, `/tt-pm`, `/tt-triager`, `/tt-developer`, or `/tt-team-tuner`.
+   - Only spawn a separate background sidebar conversation via `dispatch_events.py --launch-agent` if the user explicitly asks to launch one in the background:
    ```bash
    python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py --repo-root . --project-id "${ANTIGRAVITY_PROJECT_ID:-}" --launch-agent developer --issue 11
    ```

@@ -111,6 +111,29 @@ class AntigravitySetupTest(unittest.TestCase):
             local_override.write_text("# Custom project triager\n", encoding="utf-8")
             self.assertEqual(resolve_role_doc_path(repo, plugin, "triager"), local_override)
 
+    def test_direct_role_skills_run_in_current_conversation(self) -> None:
+        """Direct /tt-* role skills run inline without spawning a separate conversation via --launch-agent."""
+        skills_dir = Path(__file__).resolve().parents[1] / "skills"
+        role_skills = {
+            "tt-code-qa": "code_qa",
+            "tt-ux-qa": "ux_qa",
+            "tt-pm": "pm",
+            "tt-triager": "triager",
+            "tt-developer": "developer",
+            "tt-team-tuner": "team_tuner",
+        }
+        for skill_name, role in role_skills.items():
+            content = (skills_dir / skill_name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("directly inside the current conversation", content, skill_name)
+            self.assertNotIn("--launch-agent", content, skill_name)
+            self.assertIn(f".tinyteam/agents/{role}.md", content, skill_name)
+            self.assertIn(f"agents/{role}.md", content, skill_name)
+            self.assertIn(f"<!-- tinyteam-agent:{role} -->", content, skill_name)
+
+        dispatch_content = (skills_dir / "tt-dispatch" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("dispatch_events.py", dispatch_content)
+        self.assertIn("--launch", dispatch_content)
+
 
 if __name__ == "__main__":
     unittest.main()

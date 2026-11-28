@@ -1,19 +1,15 @@
 ---
 name: tt-triager
-description: Launch the TinyTeam Triager agent in the current Antigravity sidebar project to triage untriaged/owner issues or review a Pull Request.
+description: Run the TinyTeam Triager agent directly in this conversation to triage untriaged/owner issues or review a Pull Request.
 ---
 
-# `/tt-triager` — Launch TinyTeam Triager
+# `/tt-triager` — Run TinyTeam Triager (In This Conversation)
 
-Launch a dedicated `triager: <issue/PR title>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Execute the **`triager`** role **directly inside the current conversation**. Do **NOT** launch a separate sidebar conversation via `dispatch_events.py` unless the user explicitly asks to run it in a background conversation.
 
-```bash
-python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \
-  --repo-root . \
-  --project-id "${ANTIGRAVITY_PROJECT_ID:-}" \
-  --launch-agent triager \
-  --issue "<ISSUE_OR_PR_OR_EMPTY>" \
-  --instruction "<USER_INSTRUCTION_OR_EMPTY>"
-```
-
-Pass any issue/PR number or instructions the user provided after `/tt-triager`.
+## Steps
+1. Read `.tinyteam.yml`, the repository PRD (`prd_path`), and the rules file (`rules_path`, usually `AGENTS.md`).
+2. Read the `triager` playbook: prefer project-local `.tinyteam/agents/triager.md` if present, otherwise `~/.gemini/config/plugins/tinyteam/agents/triager.md`.
+3. Inspect the target issue(s) or Pull Request against live source files, tests, and `security:` thresholds (always prioritizing owner-raised issues first).
+4. Enforce security gates: **never** apply `state:approved` or write `/developer` on `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or external-author issues—post your analysis and apply `state:needs-human-approval` instead.
+5. Sign all GitHub verdicts and PR reviews with `<!-- tinyteam-agent:triager -->` and ``### 🧭 Triager (`/triager`)`` (never use `@`-mentions for TinyTeam roles), transition labels as specified, and summarize directly in this conversation.
