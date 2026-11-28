@@ -57,6 +57,14 @@ class RunAgentTest(unittest.TestCase):
         self.assertFalse(blocked.allowed)
         self.assertIn("Prompt-injection guard", blocked.reason)
 
+        local_tuning_blocked = can_developer_run_on_issue(
+            issue_labels=["type:team-tuning", "state:approved"],
+            issue_author="ravisvi",
+            approving_actor="github-actions[bot]",
+            repository_owner="ravisvi",
+        )
+        self.assertFalse(local_tuning_blocked.allowed)
+
         allowed = can_developer_run_on_issue(
             issue_labels=["agent:team-tuner", "type:harness-feedback", "state:approved"],
             issue_author="external-user",

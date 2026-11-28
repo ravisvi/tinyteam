@@ -1,0 +1,86 @@
+name: TinyTeam Reusable Event Router
+
+on:
+  workflow_call:
+    inputs:
+      issue_number:
+        description: "GitHub issue or PR number"
+        required: true
+        type: string
+      is_pr:
+        description: "Whether the thread is a pull request"
+        required: false
+        type: boolean
+        default: false
+      comment_body:
+        description: "Triggering comment body"
+        required: true
+        type: string
+      comment_author:
+        description: "Author of triggering comment"
+        required: true
+        type: string
+      issue_author:
+        description: "Author of original issue/PR"
+        required: true
+        type: string
+      config_path:
+        description: "Path to .tinyteam.yml"
+        required: false
+        type: string
+        default: ".tinyteam.yml"
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      TINYTEAM_PAT:
+        required: false
+
+jobs:
+  route-comment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+
+      - name: Checkout TinyTeam harness
+        uses: actions/checkout@v4
+        with:
+          repository: ravisvi/tinyteam
+          path: .tinyteam-harness
+
+      - name: Route @tt-<role> and /<role> mentions with security & loop guards
+        id: route
+        env:
+          GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
+          COMMENT_BODY: ${{ inputs.comment_body }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          ISSUE_JSON=$(gh issue view "${{ inputs.issue_number }}" --json labels,comments 2>/dev/null || gh pr view "${{ inputs.issue_number }}" --json labels,comments)
+          LABELS=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(",".join(l["name"] for l in d.get("labels",[])))' "$ISSUE_JSON")
+          PRIOR_HANDOFFS=$(python3 -c 'import json,sys; sys.path.insert(0, ".tinyteam-harness/scripts"); from route_comment_event import count_trailing_agent_handoffs; comments=[c.get("body","") for c in json.loads(sys.argv[1]).get("comments",[])]; print(count_trailing_agent_handoffs(comments[:-1]))' "$ISSUE_JSON")
+          TARGETS=$(printf '%s' "$COMMENT_BODY" | python3 .tinyteam-harness/scripts/route_comment_event.py \
+            --issue-number "${{ inputs.issue_number }}" \
+            ${{ inputs.is_pr && '--is-pr' || '' }} \
+            --comment-author "${{ inputs.comment_author }}" \
+            --issue-author "${{ inputs.issue_author }}" \
+            --issue-labels "$LABELS" \
+            --prior-handoffs "$PRIOR_HANDOFFS" \
+            --config "${{ inputs.config_path }}" \
+            --repo-owner "${{ github.repository_owner }}")
+          echo "Routed targets: $TARGETS"
+          echo "### TinyTeam Comment Router (#${{ inputs.issue_number }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+          echo "$TARGETS" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          if echo "$TARGETS" | grep -q '"agent": "triager"' && [[ -n "${GEMINI_API_KEY:-}" ]]; then
+            python3 .tinyteam-harness/scripts/tinyteam_cli.py run triager \
+              --repo-root . \
+              --issue "${{ inputs.issue_number }}"
+          fi

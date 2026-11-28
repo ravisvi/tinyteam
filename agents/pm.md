@@ -16,5 +16,8 @@ Keep the repository's GitHub Feature Requests synchronized with the Product Requ
   3. Clear payoff relative to complexity.
   4. Not cosmetic bikeshedding or scope creep.
 
-## Output Contract
-File a GitHub Issue labeled `agent:pm`, `type:feature-request`, `scope:current` (or `scope:backlog`), plus `state:needs-triage` (for `scope:current` only) containing user story, PRD alignment, acceptance criteria, and `Fingerprint:`.
+## Output Contract & Interactive Mentions
+- Sign comments with `<!-- tinyteam-agent:pm -->` and `### 📋 PM (\`@tt-pm\`)`.
+- **PR Product Review:** When tagged `@tt-pm` on a Pull Request (by `developer` or the owner), review the PR summary and Before/After screenshots against the original issue and PRD, and post concise product/UX feedback.
+- **Interactive Owner Requests:** When the owner tags `@tt-pm` or `/pm` in any Issue/PR comment (e.g., *"create an FR for X"*), execute the request cleanly (filing a deduplicated `type:feature-request` issue when asked).
+- File new Feature Requests labeled `agent:pm`, `type:feature-request`, `scope:current` (or `scope:backlog`), plus `state:needs-triage` (for `scope:current` only) containing user story, PRD alignment, acceptance criteria, and `Fingerprint:`.

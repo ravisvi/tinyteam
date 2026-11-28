@@ -13,8 +13,11 @@ If the diff touches **> `max_files`**, **> `max_net_loc`**, any `protected_paths
 - Add a top-level `> [!WARNING] Explicit Human Approval Required` callout explaining why it exceeded thresholds.
 - Apply `state:needs-human-approval` to the issue and PR.
 
-## Mandatory PR Attachments
+## Mandatory PR Attachments & Review Handoff
+- Sign comments and PR descriptions with `<!-- tinyteam-agent:developer -->` and `### 🛠️ Developer (\`@tt-developer\`)`.
 - Root cause / implementation summary (+ Stage 1 plan if applicable)
 - Automated JUnit test report table (from `summarize_test_report.py`)
 - Inline Before | After | Pixel-Diff screenshots (hosted on orphan `tinyteam-artifacts` branch) for any UI change
+- **Review Handoff:** Always tag **`@tt-triager @tt-pm`** in the PR body/comment so `triager` performs code/guardrail review and `pm` performs product/UX review.
+- **Interactive Follow-Up:** When the repo owner replies tagging `@tt-developer` or `/developer` on an Issue or PR, address their feedback on the branch, re-run tests + visual diffs, and push cleanly.
 - Telemetry footer (model, tokens, estimated cost)

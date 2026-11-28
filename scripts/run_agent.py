@@ -19,7 +19,12 @@ from tinyteam_config import TinyTeamConfig, load_config
 from update_metrics_dashboard import load_usage_records
 
 
-SENSITIVE_TUNER_LABELS: Tuple[str, ...] = ("agent:team-tuner", "agent:retro", "type:harness-feedback")
+SENSITIVE_TUNER_LABELS: Tuple[str, ...] = (
+    "agent:team-tuner",
+    "agent:retro",
+    "type:harness-feedback",
+    "type:team-tuning",
+)
 DISCOVERY_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "team_tuner")
 
 # Approximate USD per 1M tokens (input, output) for soft budget accounting.

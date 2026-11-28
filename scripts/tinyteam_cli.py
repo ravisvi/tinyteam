@@ -11,6 +11,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from route_comment_event import format_agent_signature
 from run_agent import (
     append_usage_record,
     call_gemini_rest,
@@ -260,12 +261,18 @@ def execute_triager_on_issue(
         str(verdict_obj.get("type", "type:feature-request")),
     ]
     hints = "\n".join(f"- {h}" for h in verdict_obj.get("implementation_hints", []))
+    handoff_line = ""
+    if verdict == "APPROVE":
+        handoff_line = "\n**Next Step:** `@tt-developer` — Approved and ready to implement!\n"
+    elif verdict == "NEEDS_HUMAN_APPROVAL":
+        handoff_line = "\n**Next Step:** Awaiting repository owner review. Reply `@tt-developer` or apply `state:approved` to proceed.\n"
     comment = (
-        f"### TinyTeam Triager Verdict: `{verdict}`\n\n"
-        f"- **Priority:** `{add_labels[1]}` · **Size:** `{add_labels[2]}` · **Scope:** `{add_labels[3]}`\n"
+        format_agent_signature("triager")
+        + f"\n**Verdict:** `{verdict}` · **Priority:** `{add_labels[1]}` · **Size:** `{add_labels[2]}` · **Scope:** `{add_labels[3]}`\n"
         f"- **Owner-Raised Priority Boost:** `{'Yes' if author.lower() == owner.lower() else 'No'}`\n\n"
         f"**Rationale:** {verdict_obj.get('rationale', '')}\n\n"
         f"**Implementation Notes:**\n{hints}\n"
+        + handoff_line
         + format_telemetry_footer("triager", result)
     )
     append_usage_record(usage_path, "triager", result, verdict.lower(), ref=f"#{issue['number']}")
@@ -328,12 +335,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--repo-root", default=".")
     p_run.add_argument("--issue", type=int, default=0, help="Specific issue number to triage.")
     p_run.add_argument("--dry-run", action="store_true", help="Print actions without mutating GitHub.")
+
+    p_disp = sub.add_parser("dispatch", help="Poll GitHub for new issues and @tt-<role> / /<role> mentions on demand.")
+    p_disp.add_argument("--repo-root", default=".")
+    p_disp.add_argument("--launch", action="store_true", help="Launch Antigravity conversations immediately.")
     args = parser.parse_args(argv)
 
     repo_root = Path(args.repo_root).resolve()
     config = load_config(repo_root / ".tinyteam.yml")
     repo = detect_repo_slug(repo_root)
     usage_path = repo_root / ".tinyteam-metrics" / "usage.jsonl"
+
+    if args.command == "dispatch":
+        from dispatch_events import main as dispatch_main
+        disp_argv = ["--repo-root", str(repo_root)]
+        if args.launch:
+            disp_argv.append("--launch")
+        return dispatch_main(disp_argv)
 
     if args.command == "status" or (args.command == "run" and args.agent == "status"):
         print_status(repo, config, usage_path)

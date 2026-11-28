@@ -15,7 +15,16 @@ TinyTeam is an open-source **Antigravity / Jetski Plugin** and **GitHub Actions 
 | **`pm`** | Syncs your PRD into GitHub Feature Requests & flags high-utility usability gaps | Weekly (low-noise; 0 issues allowed) | Flagship planner (`Neon High` / `Pro`) |
 | **`triager`** | Skeptical Staff Engineer + PM gatekeeper that verifies issues & weeds out false positives | Event-driven on `state:needs-triage` | High-reasoning verifier (`Carbon High` / `Pro`) |
 | **`developer`** | Plans complex/FR work, implements fixes + unit/regression/UI tests, attaches test reports & Before/After visual diffs, and opens PRs | Event-driven on `state:approved` | 2-Stage: Plan (`Neon High`) → Code (`Hydrogen High` / `Opus Med`) |
-| **`team_tuner`** *(opt-in)* | Tracks human pushbacks & PR review friction; reports sanitized harness improvements upstream | Weekly (off by default; 0-token skip if idle) | Flagship synthesizer (`Neon High` → `Carbon High`) |
+| **`team_tuner`** | Reviews human pushbacks & PR feedback to tune your project's `.tinyteam/agents/` playbooks (and optionally reports sanitized harness feedback upstream) | Weekly (0-token skip if idle) | Flagship synthesizer (`Neon High` → `Carbon High`) |
+
+---
+
+## Role Tagging, Handoffs & Project Personalization
+
+- **Tag any agent on any Issue or PR:** Mention `@tt-triager`, `@tt-developer`, `@tt-pm`, `@tt-code-qa`, `@tt-ux-qa`, or `@tt-team-tuner` (or slash commands `/triager`, `/developer`, `/pm`, `/code-qa`, `/ux-qa`, `/team-tuner`). Every agent signs its comments with its role banner (`🧭 Triager`, `🛠️ Developer`, `📋 PM`, etc.).
+- **Chained Event Flow:** New issue → `triager` analyzes & tags `@tt-developer` when safe to approve → `developer` opens a PR tagging `@tt-triager @tt-pm` → you reply tagging any role to request changes or new FRs.
+- **Per-Project Team Personalization (`.tinyteam/agents/<role>.md`):** `team_tuner` audits your repo's real PR review comments and pushbacks, opening `type:team-tuning` proposals (`state:needs-human-approval`) reviewed by `triager` + `pm`. Once you approve, `developer` updates `.tinyteam/agents/<role>.md` in your repo—overriding TinyTeam's defaults so your team adapts to your codebase over time.
+- **Unified `security:` Config:** All guardrails live in one `security:` block in `.tinyteam.yml` (`max_handoffs_per_thread`, `owner_only_comment_triggers`, `require_owner_approval_for_tuner_and_external`, `max_pr_files`, `max_pr_net_loc`, `protected_paths`).
 
 ---
 

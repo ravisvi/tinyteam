@@ -7,6 +7,8 @@ on:
     branches: [main]
   issues:
     types: [opened, labeled]
+  issue_comment:
+    types: [created]
   schedule:
     # code_qa: Mon/Wed/Fri 09:00 UTC (~1:00 AM PT)
     - cron: "0 9 * * 1,3,5"
@@ -64,11 +66,22 @@ jobs:
     secrets: inherit
 
   triager:
-    if: (github.event_name == 'issues' && ((github.event.action == 'labeled' && github.event.label.name == 'state:needs-triage') || (github.event.action == 'opened' && github.event.issue.user.login == github.repository_owner))) || (github.event_name == 'workflow_dispatch' && (inputs.agent == 'triager' || inputs.agent == 'all'))
+    if: (github.event_name == 'issues' && ((github.event.action == 'labeled' && github.event.label.name == 'state:needs-triage') || github.event.action == 'opened')) || (github.event_name == 'workflow_dispatch' && (inputs.agent == 'triager' || inputs.agent == 'all'))
     uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
     with:
       agent: triager
       issue_number: ${{ format('{0}', github.event.issue.number || inputs.issue_number || '') }}
+    secrets: inherit
+
+  comment_router:
+    if: github.event_name == 'issue_comment'
+    uses: ravisvi/tinyteam/.github/workflows/reusable-router.yml@v0
+    with:
+      issue_number: ${{ format('{0}', github.event.issue.number) }}
+      is_pr: ${{ github.event.issue.pull_request != null }}
+      comment_body: ${{ github.event.comment.body }}
+      comment_author: ${{ github.event.comment.user.login }}
+      issue_author: ${{ github.event.issue.user.login }}
     secrets: inherit
 
   developer:

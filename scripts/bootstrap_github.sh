@@ -33,6 +33,7 @@ create_label "agent:team-tuner" "D93F0B" "Weekly sanitized harness feedback from
 create_label "type:bug" "B60205" "Verified software bug"
 create_label "type:ux" "A2EEEF" "UI, visual, or accessibility defect"
 create_label "type:feature-request" "1D76DB" "PRD feature or high-utility usability request"
+create_label "type:team-tuning" "F97316" "Local .tinyteam/agents/ team personalization proposal (requires owner approval)"
 create_label "type:harness-feedback" "E99695" "Upstream TinyTeam harness improvement (requires owner approval)"
 
 # Scope labels

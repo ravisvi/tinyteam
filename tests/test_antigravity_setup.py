@@ -12,15 +12,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from setup_antigravity_automations import (  # noqa: E402
     build_agent_title,
     normalize_project_slug,
+    resolve_role_doc_path,
     setup_project_automations,
 )
 
 
 class AntigravitySetupTest(unittest.TestCase):
-    """Tests project:agent_name naming, isolated workspaces, and team_tuner opt-in gating."""
+    """Tests project:agent_name naming, isolated workspaces, dispatcher, and local agent overrides."""
 
-    def test_setup_creates_project_colon_agent_titles_and_isolated_workspaces(self) -> None:
-        """Generates all 6 automations with project:agent_name titles when upstream feedback is enabled."""
+    def test_setup_creates_project_colon_agent_titles_dispatcher_and_isolated_workspaces(self) -> None:
+        """Generates 6 agents (including team_tuner) plus hourly dispatcher with project:agent_name titles."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "fit"
@@ -52,6 +53,7 @@ class AntigravitySetupTest(unittest.TestCase):
                     "simplyfit:triager",
                     "simplyfit:developer",
                     "simplyfit:team_tuner",
+                    "simplyfit:dispatcher",
                 ],
             )
             dev_cfg = json.loads((sidecars / "simplyfit-developer" / "sidecar.json").read_text(encoding="utf-8"))
@@ -64,9 +66,14 @@ class AntigravitySetupTest(unittest.TestCase):
                 [f"file://{(worktrees / 'simplyfit' / 'developer').resolve()}"],
             )
             self.assertIn("command(./gradlew)", dev_cfg["agent_permissions"]["access_grants"])
+            self.assertIn("command(gh pr comment)", dev_cfg["agent_permissions"]["access_grants"])
 
-    def test_setup_omits_team_tuner_when_upstream_feedback_disabled(self) -> None:
-        """Skips team_tuner automation when upstream_feedback.enabled is false."""
+            disp_cfg = json.loads((sidecars / "simplyfit-dispatcher" / "sidecar.json").read_text(encoding="utf-8"))
+            self.assertEqual(disp_cfg["display_name"], "simplyfit:dispatcher")
+            self.assertTrue(disp_cfg["args"][0].startswith("CRON_TZ=America/Los_Angeles 0 * * * *"))
+
+    def test_setup_always_includes_local_team_tuner_and_prefers_local_agent_overrides(self) -> None:
+        """Includes team_tuner for local Track A personalization and resolves .tinyteam/agents/<role>.md first."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "demo"
@@ -75,18 +82,29 @@ class AntigravitySetupTest(unittest.TestCase):
                 "project:\n  name: Demo App\nadapter: python-unittest\ncommands:\n  test: python3 -m unittest\n",
                 encoding="utf-8",
             )
+            plugin = root / "pl"
             created = setup_project_automations(
                 repo_root=repo,
                 worktree_root=root / "wt",
                 sidecars_dir=root / "sc",
-                plugin_dir=root / "pl",
+                plugin_dir=plugin,
                 create_worktrees=False,
             )
             names = [c["display_name"] for c in created]
-            self.assertEqual(len(names), 5)
-            self.assertNotIn("demo-app:team_tuner", names)
+            self.assertEqual(len(names), 7)
+            self.assertIn("demo-app:team_tuner", names)
+            self.assertIn("demo-app:dispatcher", names)
             self.assertEqual(normalize_project_slug("Demo App"), "demo-app")
             self.assertEqual(build_agent_title("demo-app", "pm"), "demo-app:pm")
+
+            self.assertEqual(
+                resolve_role_doc_path(repo, plugin, "triager"),
+                plugin / "agents" / "triager.md",
+            )
+            local_override = repo / ".tinyteam" / "agents" / "triager.md"
+            local_override.parent.mkdir(parents=True, exist_ok=True)
+            local_override.write_text("# Custom project triager\n", encoding="utf-8")
+            self.assertEqual(resolve_role_doc_path(repo, plugin, "triager"), local_override)
 
 
 if __name__ == "__main__":

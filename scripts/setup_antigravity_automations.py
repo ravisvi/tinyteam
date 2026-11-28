@@ -74,9 +74,25 @@ AGENT_SPECS: Sequence[AgentScheduleSpec] = (
         agent="team_tuner",
         cron="0 6 * * 0",
         model="gemini-4-neon-high",
-        summary="Sun 6:00 AM: reviews human pushbacks & PR comments and reports sanitized improvements to tinyteam.",
+        summary="Sun 6:00 AM: reviews human pushbacks & PR comments to tune local .tinyteam/agents/ playbooks (and optional upstream feedback).",
     ),
 )
+
+DISPATCHER_CRON: str = "0 * * * *"
+
+
+def resolve_role_doc_path(workspace_path: Path, plugin_dir: Path, agent: str) -> Path:
+    """Resolve a project-local ``.tinyteam/agents/<agent>.md`` override before falling back to plugin defaults.
+
+    Args:
+        workspace_path: Agent's repository workspace root.
+        plugin_dir: Installed TinyTeam plugin directory.
+        agent: Canonical TinyTeam role name.
+    """
+    local_override = workspace_path / ".tinyteam" / "agents" / f"{agent}.md"
+    if local_override.is_file():
+        return local_override
+    return plugin_dir / "agents" / f"{agent}.md"
 
 
 def normalize_project_slug(project_name: str) -> str:
@@ -145,7 +161,8 @@ def build_agent_prompt(
         plugin_dir: Installed TinyTeam plugin directory path.
     """
     title = build_agent_title(project_slug, spec.agent)
-    role_doc = plugin_dir / "agents" / f"{spec.agent}.md"
+    role_doc = resolve_role_doc_path(workspace_path, plugin_dir, spec.agent)
+    local_override = workspace_path / ".tinyteam" / "agents" / f"{spec.agent}.md"
     java_hint = (
         ' Use `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` when running `./gradlew`.'
         if config.adapter.startswith("android")
@@ -155,9 +172,9 @@ def build_agent_prompt(
         f"You are TinyTeam agent `{spec.agent}` for `{config.project_name}` (`{title}`).\n"
         f"1. Work strictly inside your isolated workspace: `{workspace_path}`.\n"
         f"2. Refresh from origin first (`git fetch origin && git checkout --detach origin/main`) so you never touch the user's main working copy.\n"
-        f"3. Read `{workspace_path / '.tinyteam.yml'}`, `{workspace_path / config.rules_path}`, and your role specification at `{role_doc}`.\n"
+        f"3. Read `{workspace_path / '.tinyteam.yml'}`, `{workspace_path / config.rules_path}`, and your role spec (prefer project-local `{local_override}` if present, else `{role_doc}`).\n"
         f"4. Tag this conversation with `[\"tinyteam\", \"{project_slug}\", \"{title}\"]` via `ConversationService/UpdateConversation` (using `$ANTIGRAVITY_LS_ADDRESS` and `$ANTIGRAVITY_CONVERSATION_ID`) and keep its title `{title}`.\n"
-        f"5. Execute your `{spec.agent}` workflow for `{config.project_name}` honoring all budget, anti-noise, and prompt-injection guardrails.{java_hint} "
+        f"5. Sign GitHub comments with `<!-- tinyteam-agent:{spec.agent} -->` and honor `@tt-<role>` / `/<role>` handoffs + `security:` guardrails.{java_hint} "
         f"Summarize any created issues, verdicts, PRs, or 0-token skips clearly at the end."
     )
 
@@ -192,8 +209,10 @@ def build_access_grants(
     ]
     if spec.agent in ("code_qa", "ux_qa", "pm", "team_tuner"):
         grants.append("command(gh issue create)")
+    if spec.agent in ("triager", "pm"):
+        grants.extend(["command(gh issue comment)", "command(gh pr comment)"])
     if spec.agent == "triager":
-        grants.extend(["command(gh issue comment)", "command(gh issue edit)"])
+        grants.append("command(gh issue edit)")
     if spec.needs_write:
         grants.extend([
             "command(git branch)",
@@ -203,7 +222,9 @@ def build_access_grants(
             "command(git push)",
             "command(cp)",
             "command(gh pr create)",
+            "command(gh pr comment)",
             "command(gh pr checks)",
+            "command(gh issue comment)",
             "command(gh issue edit)",
         ])
     if config.adapter.startswith("android"):
@@ -252,6 +273,60 @@ def build_automation_config(
     }
 
 
+def build_dispatcher_automation_config(
+    project_slug: str,
+    config: TinyTeamConfig,
+    repo_root: Path,
+    worktree_root: Path,
+    plugin_dir: Path,
+    timezone_iana: str,
+) -> Dict[str, object]:
+    """Generate the hourly 0-token GitHub event dispatcher automation for ``project_slug``.
+
+    Args:
+        project_slug: Normalized lowercase project slug.
+        config: Loaded :class:`TinyTeamConfig`.
+        repo_root: Primary repository root directory.
+        worktree_root: Directory holding isolated per-agent worktrees.
+        plugin_dir: Installed TinyTeam plugin directory.
+        timezone_iana: IANA timezone for the hourly cron schedule.
+    """
+    title = build_agent_title(project_slug, "dispatcher")
+    dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
+    return {
+        "builtin": "schedule",
+        "args": [
+            f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
+            "python3",
+            str(dispatcher_script),
+            "--repo-root",
+            str(repo_root),
+            "--worktree-root",
+            str(worktree_root),
+            "--plugin-dir",
+            str(plugin_dir),
+            "--launch",
+        ],
+        "restart_policy": "always",
+        "display_name": title,
+        "description": (
+            f"{title} ({timezone_iana}) — Hourly 0-token GitHub poller launching "
+            f"{project_slug}:<agent> conversations for new issues and @tt-<role> / /<role> mentions."
+        ),
+        "agent_permissions": {
+            "workspace_uris": [f"file://{repo_root}"],
+            "access_grants": [
+                f"read_file({plugin_dir})",
+                "command(python3)",
+                "command(gh issue list)",
+                "command(gh pr list)",
+                "command(git worktree)",
+                "command(agentapi)",
+            ],
+        },
+    }
+
+
 def setup_project_automations(
     repo_root: Path,
     worktree_root: Path,
@@ -274,8 +349,6 @@ def setup_project_automations(
     project_slug = normalize_project_slug(config.project_name)
     created: List[Dict[str, str]] = []
     for spec in AGENT_SPECS:
-        if spec.agent == "team_tuner" and not config.upstream_feedback_enabled:
-            continue
         workspace_path = build_agent_workspace_path(worktree_root, project_slug, spec.agent)
         if create_worktrees:
             ensure_agent_worktree(repo_root, workspace_path)
@@ -291,6 +364,27 @@ def setup_project_automations(
             "cron": f"CRON_TZ={timezone_iana} {spec.cron}",
             "model": spec.model,
         })
+
+    # Always create the hourly 0-token event dispatcher (polls new issues & @tt-*/slash mentions).
+    disp_slug = f"{project_slug}-dispatcher"
+    disp_dir = sidecars_dir / disp_slug
+    disp_dir.mkdir(parents=True, exist_ok=True)
+    disp_payload = build_dispatcher_automation_config(
+        project_slug=project_slug,
+        config=config,
+        repo_root=repo_root,
+        worktree_root=worktree_root,
+        plugin_dir=plugin_dir,
+        timezone_iana=timezone_iana,
+    )
+    (disp_dir / "sidecar.json").write_text(json.dumps(disp_payload, indent=2) + "\n", encoding="utf-8")
+    created.append({
+        "id": disp_slug,
+        "display_name": build_agent_title(project_slug, "dispatcher"),
+        "workspace": str(repo_root),
+        "cron": f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
+        "model": "0-token-python",
+    })
     return created
 
 

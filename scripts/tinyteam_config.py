@@ -12,8 +12,31 @@ from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_MAX_FILES: int = 6
 DEFAULT_MAX_NET_LOC: int = 1000
+DEFAULT_MAX_HANDOFFS_PER_THREAD: int = 4
 DEFAULT_MONTHLY_BUDGET_USD: float = 0.0
 DEFAULT_MAX_TOKENS_PER_RUN: int = 120_000
+
+
+@dataclass(frozen=True)
+class SecurityConfig:
+    """Consolidated security & anti-loop guardrails loaded from the ``security:`` section of ``.tinyteam.yml``.
+
+    Args:
+        max_handoffs_per_thread: Max chained agent handoffs per issue/PR thread before requiring human input.
+        owner_only_comment_triggers: When True, only repository owner and trusted handoffs may trigger agents via comments.
+        require_owner_approval_for_tuner_and_external: When True, ``developer`` never auto-runs on ``team_tuner``,
+            ``type:harness-feedback``, ``type:team-tuning``, or external-author issues without explicit owner approval.
+        max_pr_files: Maximum modified source files before flagging an oversized Draft PR.
+        max_pr_net_loc: Maximum net lines changed before flagging an oversized Draft PR.
+        protected_paths: Repo-relative file paths that always require explicit human approval.
+    """
+
+    max_handoffs_per_thread: int = DEFAULT_MAX_HANDOFFS_PER_THREAD
+    owner_only_comment_triggers: bool = True
+    require_owner_approval_for_tuner_and_external: bool = True
+    max_pr_files: int = DEFAULT_MAX_FILES
+    max_pr_net_loc: int = DEFAULT_MAX_NET_LOC
+    protected_paths: Tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -34,14 +57,15 @@ class TinyTeamConfig:
         screenshots_diff_dir: Output directory for Before/After/Diff composites and ``summary.json``.
         active_scope_label: Label for buildable current-release issues.
         backlog_scope_label: Label for future roadmap issues excluded from ``developer``.
-        max_files: Maximum modified source files before flagging oversized PR.
-        max_net_loc: Maximum net lines changed before flagging oversized PR.
-        protected_paths: Repo-relative paths that always trigger human approval.
+        security: Consolidated :class:`SecurityConfig` guardrails.
+        max_files: Alias mirroring ``security.max_pr_files`` for compatibility.
+        max_net_loc: Alias mirroring ``security.max_pr_net_loc`` for compatibility.
+        protected_paths: Alias mirroring ``security.protected_paths`` for compatibility.
         models: Mapping of logical model roles (``scanner``, ``planner``, ``triager``, ``coder``, ``team_tuner``).
         failover_chain: Ordered list of fallback model identifiers on quota errors.
         monthly_budget_usd: Soft monthly spend ceiling in USD (``0.0`` = opt-in guard).
         max_tokens_per_run: Hard per-run token cap.
-        upstream_feedback_enabled: Whether opt-in weekly ``team_tuner`` feedback reporting is active.
+        upstream_feedback_enabled: Whether opt-in weekly ``team_tuner`` upstream reporting is active.
         upstream_target_repo: GitHub ``owner/repo`` receiving sanitized ``team_tuner`` feedback.
         upstream_mode: Upstream submission mode (``issue`` or ``issue_and_draft_pr``).
     """
@@ -59,6 +83,7 @@ class TinyTeamConfig:
     screenshots_diff_dir: str
     active_scope_label: str = "scope:current"
     backlog_scope_label: str = "scope:backlog"
+    security: SecurityConfig = field(default_factory=SecurityConfig)
     max_files: int = DEFAULT_MAX_FILES
     max_net_loc: int = DEFAULT_MAX_NET_LOC
     protected_paths: Tuple[str, ...] = field(default_factory=tuple)
@@ -174,6 +199,7 @@ def load_config(config_path: Path) -> TinyTeamConfig:
     project = raw.get("project", {})
     commands = raw.get("commands", {})
     scopes = raw.get("scopes", {})
+    security_raw = raw.get("security", {})
     oversized = raw.get("oversized_pr", {})
     models_raw = raw.get("models", {})
     budgets = raw.get("token_budgets", {})
@@ -185,7 +211,20 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         if k != "failover_chain" and isinstance(v, str)
     }
     failover = tuple(str(item) for item in models_raw.get("failover_chain", []))
-    protected = tuple(str(item) for item in oversized.get("protected_paths", []))
+    raw_protected = security_raw.get("protected_paths", oversized.get("protected_paths", []))
+    protected = tuple(str(item) for item in raw_protected)
+    max_files = int(security_raw.get("max_pr_files", oversized.get("max_files", DEFAULT_MAX_FILES)))
+    max_net_loc = int(security_raw.get("max_pr_net_loc", oversized.get("max_net_loc", DEFAULT_MAX_NET_LOC)))
+    security = SecurityConfig(
+        max_handoffs_per_thread=int(security_raw.get("max_handoffs_per_thread", DEFAULT_MAX_HANDOFFS_PER_THREAD)),
+        owner_only_comment_triggers=bool(security_raw.get("owner_only_comment_triggers", True)),
+        require_owner_approval_for_tuner_and_external=bool(
+            security_raw.get("require_owner_approval_for_tuner_and_external", True)
+        ),
+        max_pr_files=max_files,
+        max_pr_net_loc=max_net_loc,
+        protected_paths=protected,
+    )
 
     config = TinyTeamConfig(
         project_name=str(project.get("name", "")).strip(),
@@ -201,8 +240,9 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         screenshots_diff_dir=str(commands.get("screenshots_diff_dir", "build/reports/ui-diffs")).strip(),
         active_scope_label=str(scopes.get("active_label", "scope:current")).strip(),
         backlog_scope_label=str(scopes.get("backlog_label", "scope:backlog")).strip(),
-        max_files=int(oversized.get("max_files", DEFAULT_MAX_FILES)),
-        max_net_loc=int(oversized.get("max_net_loc", DEFAULT_MAX_NET_LOC)),
+        security=security,
+        max_files=max_files,
+        max_net_loc=max_net_loc,
         protected_paths=protected,
         models=role_models,
         failover_chain=failover,
@@ -227,9 +267,11 @@ def validate_config(config: TinyTeamConfig) -> None:
     if not config.test_command:
         raise ValueError("commands.test must be non-empty in .tinyteam.yml")
     if config.max_files < 1:
-        raise ValueError("oversized_pr.max_files must be >= 1")
+        raise ValueError("security.max_pr_files must be >= 1")
     if config.max_net_loc < 1:
-        raise ValueError("oversized_pr.max_net_loc must be >= 1")
+        raise ValueError("security.max_pr_net_loc must be >= 1")
+    if config.security.max_handoffs_per_thread < 1:
+        raise ValueError("security.max_handoffs_per_thread must be >= 1")
     if config.monthly_budget_usd < 0.0:
         raise ValueError("token_budgets.monthly_budget_usd must be >= 0.0")
     if config.upstream_mode not in ("issue", "issue_and_draft_pr"):

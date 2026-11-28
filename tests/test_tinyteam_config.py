@@ -48,6 +48,26 @@ class TinyTeamConfigTest(unittest.TestCase):
         self.assertTrue(parsed["enabled"])
         self.assertEqual(parsed["items"], [])
 
+    def test_security_section_parses_all_knobs_and_rejects_invalid_handoff_limit(self) -> None:
+        """Consolidated security: block populates SecurityConfig and validates positive handoff limits."""
+        repo_root = Path(__file__).resolve().parents[1]
+        cfg = load_config(repo_root / "templates" / "tinyteam.yml")
+        self.assertEqual(cfg.security.max_handoffs_per_thread, 4)
+        self.assertTrue(cfg.security.owner_only_comment_triggers)
+        self.assertTrue(cfg.security.require_owner_approval_for_tuner_and_external)
+        self.assertEqual(cfg.security.max_pr_files, 6)
+        self.assertEqual(cfg.security.max_pr_net_loc, 1000)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / ".tinyteam.yml"
+            bad.write_text(
+                "project:\n  name: BadSec\ncommands:\n  test: echo ok\n"
+                "security:\n  max_handoffs_per_thread: 0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_config(bad)
+
     def test_invalid_negative_budget_raises_value_error(self) -> None:
         """Negative monthly budget fails validation cleanly."""
         with tempfile.TemporaryDirectory() as tmp:
