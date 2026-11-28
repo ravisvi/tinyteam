@@ -1,0 +1,92 @@
+name: TinyTeam Reusable CI
+
+on:
+  workflow_call:
+    inputs:
+      config_path:
+        description: "Path to .tinyteam.yml in the calling repository"
+        required: false
+        type: string
+        default: ".tinyteam.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+
+      - name: Checkout TinyTeam harness scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ravisvi/tinyteam
+          path: .tinyteam-harness
+
+      - name: Validate .tinyteam.yml
+        id: cfg
+        run: |
+          python3 .tinyteam-harness/scripts/tinyteam_config.py --check "${{ inputs.config_path }}"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import sys
+          sys.path.insert(0, ".tinyteam-harness/scripts")
+          from pathlib import Path
+          from tinyteam_config import load_config
+          c = load_config(Path("${{ inputs.config_path }}"))
+          print(f"adapter={c.adapter}")
+          print(f"build_cmd={c.build_command}")
+          print(f"test_cmd={c.test_command}")
+          print(f"junit_dir={c.junit_dir}")
+          print(f"golden_dir={c.screenshots_golden_dir}")
+          print(f"actual_dir={c.screenshots_actual_dir}")
+          print(f"diff_dir={c.screenshots_diff_dir}")
+          PY
+
+      - name: Set up JDK 17 (Android adapters)
+        if: startsWith(steps.cfg.outputs.adapter, 'android')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle cache (Android adapters)
+        if: startsWith(steps.cfg.outputs.adapter, 'android')
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run build command
+        if: steps.cfg.outputs.build_cmd != ''
+        run: ${{ steps.cfg.outputs.build_cmd }}
+
+      - name: Run unit, regression & UI tests
+        run: ${{ steps.cfg.outputs.test_cmd }}
+
+      - name: Run visual screenshot diff check
+        if: steps.cfg.outputs.golden_dir != '' && steps.cfg.outputs.actual_dir != ''
+        run: |
+          if [[ -d "${{ steps.cfg.outputs.golden_dir }}" && -d "${{ steps.cfg.outputs.actual_dir }}" ]]; then
+            python3 .tinyteam-harness/scripts/visual_diff.py \
+              --golden "${{ steps.cfg.outputs.golden_dir }}" \
+              --actual "${{ steps.cfg.outputs.actual_dir }}" \
+              --out "${{ steps.cfg.outputs.diff_dir }}"
+          fi
+
+      - name: Publish PR verification summary
+        if: always()
+        run: |
+          if [[ -n "${{ steps.cfg.outputs.junit_dir }}" && -d "${{ steps.cfg.outputs.junit_dir }}" ]]; then
+            DIFF_ARG=""
+            if [[ -f "${{ steps.cfg.outputs.diff_dir }}/summary.json" ]]; then
+              DIFF_ARG="--diff-summary ${{ steps.cfg.outputs.diff_dir }}/summary.json"
+            fi
+            python3 .tinyteam-harness/scripts/summarize_test_report.py \
+              --junit-dir "${{ steps.cfg.outputs.junit_dir }}" \
+              $DIFF_ARG >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload UI diff artifacts
+        if: always() && steps.cfg.outputs.diff_dir != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tinyteam-ui-diffs
+          path: ${{ steps.cfg.outputs.diff_dir }}
+          if-no-files-found: ignore

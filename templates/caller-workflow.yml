@@ -1,0 +1,74 @@
+name: TinyTeam
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  issues:
+    types: [labeled]
+  schedule:
+    # code_qa: Mon/Wed/Fri 09:00 UTC (~1:00 AM PT)
+    - cron: "0 9 * * 1,3,5"
+    # ux_qa: Tue/Thu 10:00 UTC (~2:00 AM PT)
+    - cron: "0 10 * * 2,4"
+    # pm + metrics + opt-in retro: Sun 11:00 UTC (~3:00 AM PT)
+    - cron: "0 11 * * 0"
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: "Agent to run manually (code_qa, ux_qa, pm, triager, developer, retro, metrics)"
+        required: true
+        default: "code_qa"
+      issue_number:
+        description: "Optional issue number for triager/developer"
+        required: false
+        default: ""
+
+jobs:
+  ci:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    uses: ravisvi/tinyteam/.github/workflows/reusable-ci.yml@v0
+
+  code_qa:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 9 * * 1,3,5') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'code_qa')
+    uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
+    with:
+      agent: code_qa
+    secrets: inherit
+
+  ux_qa:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 10 * * 2,4') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'ux_qa')
+    uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
+    with:
+      agent: ux_qa
+    secrets: inherit
+
+  pm:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 11 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'pm')
+    uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
+    with:
+      agent: pm
+    secrets: inherit
+
+  retro_and_metrics:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 11 * * 0') || (github.event_name == 'workflow_dispatch' && (inputs.agent == 'retro' || inputs.agent == 'metrics'))
+    uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
+    with:
+      agent: retro
+    secrets: inherit
+
+  triager:
+    if: (github.event_name == 'issues' && github.event.label.name == 'state:needs-triage') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'triager')
+    uses: ravisvi/tinyteam/.github/workflows/reusable-agent.yml@v0
+    with:
+      agent: triager
+      issue_number: ${{ github.event.issue.number || inputs.issue_number }}
+    secrets: inherit
+
+  developer:
+    if: (github.event_name == 'issues' && github.event.label.name == 'state:approved') || (github.event_name == 'workflow_dispatch' && inputs.agent == 'developer')
+    uses: ravisvi/tinyteam/.github/workflows/reusable-developer.yml@v0
+    with:
+      issue_number: ${{ github.event.issue.number || inputs.issue_number }}
+    secrets: inherit

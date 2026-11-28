@@ -1,0 +1,80 @@
+name: TinyTeam Reusable Agent Runner
+
+on:
+  workflow_call:
+    inputs:
+      agent:
+        description: "Agent role to execute (code_qa, ux_qa, pm, triager, retro)"
+        required: true
+        type: string
+      issue_number:
+        description: "Optional GitHub issue number (used by triager)"
+        required: false
+        type: string
+        default: ""
+      config_path:
+        description: "Path to .tinyteam.yml in the calling repository"
+        required: false
+        type: string
+        default: ".tinyteam.yml"
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      TINYTEAM_PAT:
+        required: false
+      TINYTEAM_UPSTREAM_PAT:
+        required: false
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: tinyteam-${{ inputs.agent }}-${{ github.repository }}-${{ inputs.issue_number || 'scheduled' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Checkout TinyTeam harness
+        uses: actions/checkout@v4
+        with:
+          repository: ravisvi/tinyteam
+          path: .tinyteam-harness
+
+      - name: Run pre-flight budget, diff & security checks
+        id: preflight
+        env:
+          GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
+        run: |
+          RESULT=$(python3 .tinyteam-harness/scripts/run_agent.py \
+            --config "${{ inputs.config_path }}" \
+            --agent "${{ inputs.agent }}" \
+            --preflight)
+          echo "Preflight result: $RESULT"
+          ALLOWED=$(python3 -c 'import json,sys; print(str(json.loads(sys.argv[1])["allowed"]).lower())' "$RESULT")
+          REASON=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["reason"])' "$RESULT")
+          echo "allowed=$ALLOWED" >> "$GITHUB_OUTPUT"
+          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+          echo "### TinyTeam Agent Pre-Flight (\`${{ inputs.agent }}\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Allowed:** \`$ALLOWED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Reason:** $REASON" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update 0-token human feedback & token metrics snapshot
+        if: inputs.agent == 'retro' || inputs.agent == 'pm'
+        env:
+          GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
+        run: |
+          gh issue list --state all --limit 100 --json number,state,stateReason,labels,comments > /tmp/issues.json || echo "[]" > /tmp/issues.json
+          python3 .tinyteam-harness/scripts/update_metrics_dashboard.py \
+            --usage-jsonl .tinyteam-metrics/usage.jsonl \
+            --github-items /tmp/issues.json \
+            --budget-usd 5.0 >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,71 @@
+name: TinyTeam Reusable Developer PR Builder
+
+on:
+  workflow_call:
+    inputs:
+      issue_number:
+        description: "Approved GitHub issue number"
+        required: true
+        type: string
+      config_path:
+        description: "Path to .tinyteam.yml in the calling repository"
+        required: false
+        type: string
+        default: ".tinyteam.yml"
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      TINYTEAM_PAT:
+        required: false
+
+jobs:
+  build-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: tinyteam-developer-${{ github.repository }}-${{ inputs.issue_number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+
+      - name: Checkout TinyTeam harness
+        uses: actions/checkout@v4
+        with:
+          repository: ravisvi/tinyteam
+          path: .tinyteam-harness
+
+      - name: Enforce prompt-injection & owner-approval security gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
+        run: |
+          ISSUE_JSON=$(gh issue view "${{ inputs.issue_number }}" --json labels,author)
+          LABELS=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(",".join(l["name"] for l in d.get("labels",[])))' "$ISSUE_JSON")
+          AUTHOR=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("author",{}).get("login",""))' "$ISSUE_JSON")
+          RESULT=$(python3 .tinyteam-harness/scripts/run_agent.py \
+            --config "${{ inputs.config_path }}" \
+            --agent developer \
+            --preflight \
+            --issue-labels "$LABELS" \
+            --issue-author "$AUTHOR" \
+            --approving-actor "${{ github.actor }}" \
+            --repo-owner "${{ github.repository_owner }}")
+          echo "Security & budget gate: $RESULT"
+          ALLOWED=$(python3 -c 'import json,sys; print(str(json.loads(sys.argv[1])["allowed"]).lower())' "$RESULT")
+          REASON=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["reason"])' "$RESULT")
+          echo "allowed=$ALLOWED" >> "$GITHUB_OUTPUT"
+          echo "reason=$REASON" >> "$GITHUB_STEP_SUMMARY"
+          echo "### TinyTeam Developer Gate (Issue #${{ inputs.issue_number }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Allowed:** \`$ALLOWED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Reason:** $REASON" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ALLOWED" != "true" ]]; then
+            echo "Blocked by TinyTeam security or budget gate: $REASON"
+            exit 0
+          fi

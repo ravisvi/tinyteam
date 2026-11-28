@@ -1,0 +1,42 @@
+name: TinyTeam Dogfooding CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Optional issue number to check"
+        required: false
+        default: ""
+
+jobs:
+  ci:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout tinyteam
+        uses: actions/checkout@v4
+
+      - name: Validate .tinyteam.yml and template configs
+        run: |
+          python3 scripts/tinyteam_config.py --check .tinyteam.yml
+          python3 scripts/tinyteam_config.py --check templates/tinyteam.yml
+
+      - name: Compile scripts & run unit tests
+        run: |
+          python3 -m py_compile scripts/*.py
+          python3 -m unittest discover -s tests -v
+
+  # Prompt-injection safeguard: retro/external issues NEVER auto-trigger developer without owner approval.
+  developer-gate-check:
+    if: github.event_name == 'issues' && github.event.label.name == 'state:approved'
+    uses: ./.github/workflows/reusable-developer.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+    secrets: inherit

@@ -1,0 +1,47 @@
+# Dogfooding config: tinyteam runs on itself!
+project:
+  name: tinyteam
+  prefix: tt
+  prd_path: README.md
+  rules_path: AGENTS.md
+
+adapter: python-unittest
+
+commands:
+  build: python3 -m py_compile scripts/*.py
+  test: python3 -m unittest discover -s tests -v
+  junit_dir: build/test-results
+  screenshots_golden_dir: ""
+  screenshots_actual_dir: ""
+  screenshots_diff_dir: build/reports/ui-diffs
+
+scopes:
+  active_label: scope:current
+  backlog_label: scope:backlog
+
+oversized_pr:
+  max_files: 6
+  max_net_loc: 1000
+  protected_paths:
+    - .github/workflows/reusable-developer.yml
+    - scripts/run_agent.py
+    - plugin.json
+
+models:
+  scanner: gemini-2.5-flash
+  planner: gemini-2.5-pro
+  triager: gemini-2.5-pro
+  coder: gemini-2.5-pro
+  retro: gemini-2.5-pro
+  failover_chain:
+    - gemini-2.5-pro
+    - gemini-2.5-flash
+
+token_budgets:
+  monthly_budget_usd: 0.0
+  max_tokens_per_run: 120000
+
+upstream_feedback:
+  enabled: false
+  target_repo: ravisvi/tinyteam
+  mode: issue
