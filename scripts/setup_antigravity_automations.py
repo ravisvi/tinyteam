@@ -146,13 +146,18 @@ def build_agent_prompt(
     """
     title = build_agent_title(project_slug, spec.agent)
     role_doc = plugin_dir / "agents" / f"{spec.agent}.md"
+    java_hint = (
+        ' Use `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` when running `./gradlew`.'
+        if config.adapter.startswith("android")
+        else ""
+    )
     return (
         f"You are TinyTeam agent `{spec.agent}` for `{config.project_name}` (`{title}`).\n"
         f"1. Work strictly inside your isolated workspace: `{workspace_path}`.\n"
         f"2. Refresh from origin first (`git fetch origin && git checkout --detach origin/main`) so you never touch the user's main working copy.\n"
         f"3. Read `{workspace_path / '.tinyteam.yml'}`, `{workspace_path / config.rules_path}`, and your role specification at `{role_doc}`.\n"
-        f"4. Tag this conversation with `[\"tinyteam\", \"{project_slug}\", \"{title}\"]` and ensure its title is `{title}`.\n"
-        f"5. Execute your `{spec.agent}` workflow for `{config.project_name}` honoring all budget, anti-noise, and prompt-injection guardrails. "
+        f"4. Tag this conversation with `[\"tinyteam\", \"{project_slug}\", \"{title}\"]` via `ConversationService/UpdateConversation` (using `$ANTIGRAVITY_LS_ADDRESS` and `$ANTIGRAVITY_CONVERSATION_ID`) and keep its title `{title}`.\n"
+        f"5. Execute your `{spec.agent}` workflow for `{config.project_name}` honoring all budget, anti-noise, and prompt-injection guardrails.{java_hint} "
         f"Summarize any created issues, verdicts, PRs, or 0-token skips clearly at the end."
     )
 
@@ -173,6 +178,7 @@ def build_access_grants(
     """
     grants: List[str] = [
         f"read_file({plugin_dir})",
+        "command(curl)",
         "command(git fetch)",
         "command(git status)",
         "command(git log)",
@@ -181,6 +187,7 @@ def build_access_grants(
         "command(gh issue list)",
         "command(gh issue view)",
         "command(gh pr list)",
+        "command(gh pr view)",
         "command(python3)",
     ]
     if spec.agent in ("code_qa", "ux_qa", "pm", "team_tuner"):
@@ -189,10 +196,14 @@ def build_access_grants(
         grants.extend(["command(gh issue comment)", "command(gh issue edit)"])
     if spec.needs_write:
         grants.extend([
+            "command(git branch)",
+            "command(git switch)",
             "command(git add)",
             "command(git commit)",
             "command(git push)",
+            "command(cp)",
             "command(gh pr create)",
+            "command(gh pr checks)",
             "command(gh issue edit)",
         ])
     if config.adapter.startswith("android"):
