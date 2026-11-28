@@ -35,16 +35,16 @@ bash <plugin-dir>/scripts/bootstrap_github.sh <owner>/<repo>
 This idempotently creates all `agent:*`, `type:*` (including `type:team-tuning`), `scope:*`, `state:*`, `priority:*`, `human:*`, and `size:*` labels plus starter milestones (`v0-polish`, `v1-roadmap`, `v2-future`).
 
 ## Step 5: Provision Isolated Per-Agent Workspaces & Unified-Sidebar Automations
-Create a dedicated git worktree workspace and scheduled automation (`<project>:<agent_name>` title & display name) for all 6 TinyTeam agents plus the 5-minute 0-token `<project>:dispatcher`—all routed into the same Antigravity sidebar project via `--project-id "$ANTIGRAVITY_PROJECT_ID"`:
+Create a dedicated git worktree workspace and scheduled automation (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, `team_tuner`) plus the 5-minute 0-token `dispatcher`—all routed into the same Antigravity sidebar project via `--project-id "$ANTIGRAVITY_PROJECT_ID"` with descriptive `<role>: <issue/PR title>` conversation titles:
 ```bash
 python3 <plugin-dir>/scripts/setup_antigravity_automations.py \
   --repo-root . \
   --project-id "$ANTIGRAVITY_PROJECT_ID" \
   --timezone America/Los_Angeles
 ```
-- Each agent receives its own isolated workspace under `~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent_name>` so runs never interfere with the user's primary working tree, while every conversation still appears neatly inside the same Antigravity project sidebar.
+- Each agent receives its own isolated workspace under `~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent_name>` so runs never interfere with the user's primary working tree, while every conversation appears inside the same Antigravity project sidebar without redundant project prefixes.
 - Agents automatically prefer project-local `.tinyteam/agents/<role>.md` overrides over shared plugin defaults when present.
-- Never enable automations automatically; direct the user to `[Open Automations Dashboard](sidecar://dashboard)` to toggle each `<project>:<agent_name>` automation and `<project>:dispatcher` on.
+- Never enable automations automatically; direct the user to `[Open Automations Dashboard](sidecar://dashboard)` to toggle the automations and `dispatcher` on.
 
 ## Step 6: Configure Visual Diffs & Verify Locally
 1. If using `android-compose-robolectric`, follow `adapters/android-compose-robolectric/README.md` to record initial golden PNGs in `app/src/test/snapshots/`.

@@ -34,7 +34,7 @@ flowchart LR
     D -->|"PR + JUnit Report + Visual Diffs + /triager /pm"| R["triager & pm Review"]
     R --> H
     H -->|"Comment /developer, /pm, /triager on GitHub"| DISP["5-min 0-token dispatcher"]
-    DISP -->|"Opens <project>:<agent> in Antigravity sidebar"| R
+    DISP -->|"Opens <role>: PR #N — <title> in sidebar"| R
     H -->|"Merge or human:pushback"| TT["team_tuner (Weekly)"]
     TT -->|"Track A: type:team-tuning"| T
     TT -.->|"Track B (opt-in): sanitized upstream issue"| UP["ravisvi/tinyteam"]
@@ -49,8 +49,8 @@ flowchart LR
 You never need to type long CLI commands inside Jetski:
 1. **Direct Slash Commands:** Type `/tt-dispatch`, `/tt-developer #11`, `/tt-triager`, `/tt-pm`, `/tt-code-qa`, `/tt-ux-qa`, or `/tt-team-tuner` in any Jetski chat.
 2. **Native Plugin Agents:** All 6 roles (`tt-developer`, `tt-triager`, `tt-pm`, `tt-code-qa`, `tt-ux-qa`, `tt-team-tuner`) register natively as Antigravity plugin agents and subagents.
-3. **Unified Project Sidebar + Isolated Git Worktrees:** Every agent conversation (`<project>:<agent>`) is created inside **the same Antigravity sidebar project** (`--project-id $ANTIGRAVITY_PROJECT_ID`), while executing file edits and builds inside its own isolated git worktree (`~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent>`) so your primary working tree stays untouched.
-4. **Hands-Free 5-Minute Dispatcher:** Once `<project>:dispatcher` is enabled in the Antigravity **Automations** dashboard, commenting `/developer` or `/pm` on GitHub (even from mobile) wakes the full Antigravity agent inside your sidebar within ≤5 minutes at **0 LLM tokens** when idle.
+3. **Unified Project Sidebar + Descriptive Titles + Isolated Git Worktrees:** Every agent conversation is created inside **the same Antigravity sidebar project** (`--project-id $ANTIGRAVITY_PROJECT_ID`) with a clean, role-first title showing exactly what it is working on—no redundant project prefix (e.g., `triager: PR #12 — docs: add README`, `developer: #11 — Add README`, `pm: Weekly PRD sync`)—while executing file edits and builds inside its own isolated git worktree (`~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent>`).
+4. **Hands-Free 5-Minute Deduplicated Dispatcher:** Once `dispatcher` is enabled in the Antigravity **Automations** dashboard, commenting `/developer` or `/pm` on GitHub (even from mobile) wakes the full Antigravity agent inside your sidebar within ≤5 minutes at **0 LLM tokens** when idle. Multiple triggers targeting the same `(agent, issue_number)` in one poll are automatically coalesced and lockfile-serialized so an agent never double-runs on the same thread.
 
 ---
 
@@ -101,7 +101,7 @@ git clone https://github.com/ravisvi/tinyteam.git ~/.gemini/config/plugins/tinyt
 Then open your target repository in Antigravity and run `/tinyteam-setup` (or ask *"Set up tinyteam for this repository"*).
 
 ### 2. Provision Unified-Sidebar Antigravity Automations
-Provision isolated git worktrees (`~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent>`) and scheduled `<project>:<agent_name>` automations—all targeting the same Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`)—plus the 5-minute 0-token `<project>:dispatcher`:
+Provision isolated git worktrees (`~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent>`) and scheduled role automations (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, `team_tuner`)—all targeting the same Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`) with descriptive `<role>: <task>` conversation titles—plus the 5-minute 0-token `dispatcher`:
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/setup_antigravity_automations.py \
   --repo-root /path/to/your-repo \

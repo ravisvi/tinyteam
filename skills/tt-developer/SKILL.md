@@ -5,7 +5,7 @@ description: Launch the TinyTeam Developer agent in the current Antigravity side
 
 # `/tt-developer` — Launch TinyTeam Developer
 
-Launch a dedicated `<project>:developer` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`) backed by its isolated git worktree:
+Launch a dedicated `developer: <issue/PR title>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`) backed by its isolated git worktree:
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \

@@ -5,7 +5,7 @@ description: Launch the TinyTeam Code QA agent in the current Antigravity sideba
 
 # `/tt-code-qa` — Launch TinyTeam Code QA
 
-Launch a dedicated `<project>:code_qa` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Launch a dedicated `code_qa: <task>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \

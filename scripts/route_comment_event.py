@@ -62,9 +62,11 @@ class DispatchTarget:
         agent: Canonical TinyTeam role name (e.g., ``triager``, ``pm``, ``developer``).
         issue_number: GitHub issue or pull request number.
         is_pull_request: True when the event occurred on a Pull Request.
-        trigger: Trigger source (``issue_opened``, ``comment_mention``, or ``handoff``).
+        trigger: Trigger source (``issue_opened``, ``comment_mention``, ``handoff``, or ``direct_launch``).
         actor: GitHub login that authored the triggering issue or comment.
         instruction: Sanitized directive text for the agent to act on.
+        issue_title: Optional GitHub issue or PR title for descriptive sidebar conversation titles.
+        absorbed_event_keys: Additional deduplicated event keys merged into this single dispatch.
     """
 
     agent: str
@@ -73,6 +75,8 @@ class DispatchTarget:
     trigger: str
     actor: str
     instruction: str
+    issue_title: str = ""
+    absorbed_event_keys: Tuple[str, ...] = ()
 
 
 def strip_non_directive_sections(body: str) -> str:
@@ -154,6 +158,7 @@ def route_comment_event(
     max_handoffs_per_thread: int = DEFAULT_MAX_HANDOFFS_PER_THREAD,
     owner_only_comment_triggers: bool = True,
     require_owner_approval_for_tuner_and_external: bool = True,
+    issue_title: str = "",
 ) -> List[DispatchTarget]:
     """Determine which TinyTeam agents are authorized to wake for a GitHub comment event.
 
@@ -170,6 +175,7 @@ def route_comment_event(
         max_handoffs_per_thread: Configured ``security.max_handoffs_per_thread`` loop breaker.
         owner_only_comment_triggers: Configured ``security.owner_only_comment_triggers`` guard.
         require_owner_approval_for_tuner_and_external: Configured owner gate for tuner/external issues.
+        issue_title: Optional GitHub issue or PR title for sidebar conversation naming.
     """
     owner_lc = repository_owner.lower()
     author_lc = comment_author.lower()
@@ -217,6 +223,7 @@ def route_comment_event(
                 trigger=trigger,
                 actor=comment_author,
                 instruction=instruction,
+                issue_title=issue_title,
             )
         )
     return targets

@@ -5,7 +5,7 @@ description: Launch the TinyTeam Team Tuner agent in the current Antigravity sid
 
 # `/tt-team-tuner` — Launch TinyTeam Team Tuner
 
-Launch a dedicated `<project>:team_tuner` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Launch a dedicated `team_tuner: <task>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \

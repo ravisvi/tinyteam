@@ -48,17 +48,17 @@ class AntigravitySetupTest(unittest.TestCase):
             self.assertEqual(
                 names,
                 [
-                    "simplyfit:code_qa",
-                    "simplyfit:ux_qa",
-                    "simplyfit:pm",
-                    "simplyfit:triager",
-                    "simplyfit:developer",
-                    "simplyfit:team_tuner",
-                    "simplyfit:dispatcher",
+                    "code_qa",
+                    "ux_qa",
+                    "pm",
+                    "triager",
+                    "developer",
+                    "team_tuner",
+                    "dispatcher",
                 ],
             )
             dev_cfg = json.loads((sidecars / "simplyfit-developer" / "sidecar.json").read_text(encoding="utf-8"))
-            self.assertEqual(dev_cfg["display_name"], "simplyfit:developer")
+            self.assertEqual(dev_cfg["display_name"], "developer")
             self.assertEqual(dev_cfg["restart_policy"], "always")
             self.assertIn("--project-id", dev_cfg["args"])
             self.assertIn("proj-fit-123", dev_cfg["args"])
@@ -72,7 +72,7 @@ class AntigravitySetupTest(unittest.TestCase):
             self.assertIn("command(gh pr comment)", dev_cfg["agent_permissions"]["access_grants"])
 
             disp_cfg = json.loads((sidecars / "simplyfit-dispatcher" / "sidecar.json").read_text(encoding="utf-8"))
-            self.assertEqual(disp_cfg["display_name"], "simplyfit:dispatcher")
+            self.assertEqual(disp_cfg["display_name"], "dispatcher")
             self.assertTrue(disp_cfg["args"][0].startswith("CRON_TZ=America/Los_Angeles */5 * * * *"))
             self.assertIn("proj-fit-123", disp_cfg["args"])
 
@@ -96,10 +96,11 @@ class AntigravitySetupTest(unittest.TestCase):
             )
             names = [c["display_name"] for c in created]
             self.assertEqual(len(names), 7)
-            self.assertIn("demo-app:team_tuner", names)
-            self.assertIn("demo-app:dispatcher", names)
+            self.assertIn("team_tuner", names)
+            self.assertIn("dispatcher", names)
             self.assertEqual(normalize_project_slug("Demo App"), "demo-app")
-            self.assertEqual(build_agent_title("demo-app", "pm"), "demo-app:pm")
+            self.assertEqual(build_agent_title("demo-app", "pm"), "pm")
+            self.assertEqual(build_agent_title("demo-app", "pm", include_project_prefix=True), "demo-app:pm")
 
             self.assertEqual(
                 resolve_role_doc_path(repo, plugin, "triager"),

@@ -9,7 +9,11 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from dispatch_events import collect_pending_dispatches, launch_antigravity_conversation  # noqa: E402
+from dispatch_events import (  # noqa: E402
+    build_conversation_title,
+    collect_pending_dispatches,
+    launch_antigravity_conversation,
+)
 from route_comment_event import (  # noqa: E402
     DispatchTarget,
     count_trailing_agent_handoffs,
@@ -101,8 +105,12 @@ class EventRoutingTest(unittest.TestCase):
         pairs = [(key, target.agent, target.issue_number) for key, target in pending]
         self.assertIn(("issue-open:11", "triager", 11), pairs)
         self.assertIn(("pr-body:10:triager", "triager", 10), pairs)
-        self.assertIn(("pr-body:10:pm", "pm", 10), pairs)
-        self.assertIn(("comment:c-101:pm", "pm", 10), pairs)
+        # Coalesced: PR body + comment both targeting pm on PR #10 launch ONCE, absorbing pr-body key.
+        pm_entries = [(key, target) for key, target in pending if target.agent == "pm" and target.issue_number == 10]
+        self.assertEqual(len(pm_entries), 1)
+        self.assertEqual(pm_entries[0][0], "comment:c-101:pm")
+        self.assertIn("pr-body:10:pm", pm_entries[0][1].absorbed_event_keys)
+        self.assertEqual(pm_entries[0][1].issue_title, "PR #10")
 
     def test_max_handoffs_per_thread_breaks_agent_loops_and_resets_after_human_comment(self) -> None:
         """Halts chained agent handoffs once max_handoffs_per_thread is reached until a human replies."""
@@ -187,7 +195,15 @@ class EventRoutingTest(unittest.TestCase):
                 screenshots_actual_dir="",
                 screenshots_diff_dir="",
             )
-            target = DispatchTarget("developer", 11, False, "handoff", "ravisvi", "Implement README")
+            target = DispatchTarget(
+                "developer",
+                11,
+                False,
+                "handoff",
+                "ravisvi",
+                "Implement README",
+                issue_title="Add README with screenshots",
+            )
             old_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS")
             old_csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN")
             os.environ["ANTIGRAVITY_LS_ADDRESS"] = "localhost:9999"
@@ -215,8 +231,13 @@ class EventRoutingTest(unittest.TestCase):
             self.assertEqual(res["transport"], "ConversationService")
             self.assertEqual(res["conversation_id"], "conv-123")
             self.assertEqual(captured["project_id"], "proj-fit-123")
-            self.assertEqual(captured["title"], "simplyfit:developer")
-            self.assertIn("simplyfit:developer", captured["tags"])
+            self.assertEqual(captured["title"], "developer: #11 — Add README with screenshots")
+            self.assertEqual(captured["tags"], ["tinyteam", "developer"])
+            self.assertEqual(
+                build_conversation_title("triager", 12, True, "docs: add README"),
+                "triager: PR #12 — docs: add README",
+            )
+            self.assertEqual(build_conversation_title("pm"), "pm: Weekly PRD sync")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ description: Poll GitHub for new issues and /<role> slash commands at 0 tokens a
 
 # `/tt-dispatch` — Instant TinyTeam Event Dispatcher
 
-Run the 0-token TinyTeam dispatcher immediately and launch any pending `<project>:<agent>` conversations directly inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Run the 0-token TinyTeam dispatcher immediately and launch any pending `<role>: <issue/PR title>` conversations directly inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \
@@ -14,4 +14,4 @@ python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \
   --launch
 ```
 
-Report which `<project>:<agent>` conversations were launched (or confirm 0 pending events if nothing needed action).
+Report which conversations were launched (or confirm 0 pending events if nothing needed action).

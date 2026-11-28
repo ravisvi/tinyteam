@@ -5,7 +5,7 @@ description: Launch the TinyTeam PM agent in the current Antigravity sidebar pro
 
 # `/tt-pm` — Launch TinyTeam PM
 
-Launch a dedicated `<project>:pm` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Launch a dedicated `pm: <issue/PR title>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \

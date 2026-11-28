@@ -5,7 +5,7 @@ description: Launch the TinyTeam Triager agent in the current Antigravity sideba
 
 # `/tt-triager` — Launch TinyTeam Triager
 
-Launch a dedicated `<project>:triager` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Launch a dedicated `triager: <issue/PR title>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \

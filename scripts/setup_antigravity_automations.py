@@ -108,14 +108,15 @@ def normalize_project_slug(project_name: str) -> str:
     return cleaned.strip("-") or "project"
 
 
-def build_agent_title(project_slug: str, agent: str) -> str:
-    """Format the required ``<project>:<agent_name>`` conversation title and display name.
+def build_agent_title(project_slug: str, agent: str, include_project_prefix: bool = False) -> str:
+    """Format a concise role title (``<agent>`` inside a project sidebar, or ``<project>:<agent>`` globally).
 
     Args:
         project_slug: Normalized lowercase project identifier (e.g., ``simplyfit``).
         agent: Canonical TinyTeam role name (e.g., ``code_qa``).
+        include_project_prefix: When True, prefixes with ``<project_slug>:`` (for global displays).
     """
-    return f"{project_slug}:{agent}"
+    return f"{project_slug}:{agent}" if include_project_prefix else agent
 
 
 def build_agent_workspace_path(worktree_root: Path, project_slug: str, agent: str) -> Path:
@@ -170,11 +171,11 @@ def build_agent_prompt(
         else ""
     )
     return (
-        f"You are TinyTeam agent `{spec.agent}` for `{config.project_name}` (`{title}`).\n"
+        f"You are TinyTeam agent `{spec.agent}` for `{config.project_name}`.\n"
         f"1. Work strictly inside your isolated workspace: `{workspace_path}`.\n"
         f"2. Refresh from origin first (`git fetch origin && git checkout --detach origin/main`) so you never touch the user's main working copy.\n"
         f"3. Read `{workspace_path / '.tinyteam.yml'}`, `{workspace_path / config.rules_path}`, and your role spec (prefer project-local `{local_override}` if present, else `{role_doc}`).\n"
-        f"4. Tag this conversation with `[\"tinyteam\", \"{project_slug}\", \"{title}\"]` via `ConversationService/UpdateConversation` (using `$ANTIGRAVITY_LS_ADDRESS` and `$ANTIGRAVITY_CONVERSATION_ID`) and keep its title `{title}`.\n"
+        f"4. Keep this conversation's descriptive `{spec.agent}: <task>` title and tag it with `[\"tinyteam\", \"{spec.agent}\"]` via `ConversationService/UpdateConversation` if needed.\n"
         f"5. Sign GitHub comments with `<!-- tinyteam-agent:{spec.agent} -->` and honor `/<role>` / `/tt <role>` handoffs + `security:` guardrails (never use `@`-mentions for TinyTeam roles).{java_hint} "
         f"Summarize any created issues, verdicts, PRs, or 0-token skips clearly at the end."
     )
@@ -345,7 +346,7 @@ def build_dispatcher_automation_config(
         "display_name": title,
         "description": (
             f"{title} ({timezone_iana}) — Every 5 min 0-token GitHub poller launching "
-            f"{project_slug}:<agent> conversations for new issues and /<role> slash commands."
+            f"descriptive `<agent>: <issue/PR title>` conversations for new issues and /<role> slash commands."
         ),
         "agent_permissions": {
             "workspace_uris": [f"file://{repo_root}"],

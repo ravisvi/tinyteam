@@ -5,7 +5,7 @@ description: Launch the TinyTeam UX QA agent in the current Antigravity sidebar 
 
 # `/tt-ux-qa` — Launch TinyTeam UX QA
 
-Launch a dedicated `<project>:ux_qa` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
+Launch a dedicated `ux_qa: <task>` conversation inside the current Antigravity sidebar project (`$ANTIGRAVITY_PROJECT_ID`):
 
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/dispatch_events.py \
