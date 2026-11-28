@@ -34,7 +34,15 @@ bash <plugin-dir>/scripts/bootstrap_github.sh <owner>/<repo>
 ```
 This idempotently creates all `agent:*`, `type:*`, `scope:*`, `state:*`, `human:*`, and `size:*` labels plus starter milestones (`v0-polish`, `v1-roadmap`, `v2-future`).
 
-## Step 5: Configure Visual Diffs & Verify Locally
+## Step 5: Provision Isolated Per-Agent Workspaces & Antigravity Automations
+Create a dedicated git worktree workspace and scheduled automation (`<project>:<agent_name>` title & display name) for each active TinyTeam agent:
+```bash
+python3 <plugin-dir>/scripts/setup_antigravity_automations.py --repo-root .
+```
+- Each agent receives its own isolated workspace under `~/Desktop/Projects/.tinyteam-worktrees/<project>/<agent_name>` so scheduled runs never interfere with the user's primary working tree.
+- Never enable automations automatically; direct the user to `[Open Automations Dashboard](sidecar://dashboard)` to toggle each `<project>:<agent_name>` automation on.
+
+## Step 6: Configure Visual Diffs & Verify Locally
 1. If using `android-compose-robolectric`, follow `adapters/android-compose-robolectric/README.md` to record initial golden PNGs in `app/src/test/snapshots/`.
 2. Run the repo's build + test command and test `scripts/visual_diff.py` + `scripts/summarize_test_report.py` locally.
 3. Remind the user to add `GEMINI_API_KEY` and `TINYTEAM_PAT` (and optional `ANTHROPIC_API_KEY` / `TINYTEAM_UPSTREAM_PAT`) in GitHub Repository Secrets, and protect `main` with CI required.
