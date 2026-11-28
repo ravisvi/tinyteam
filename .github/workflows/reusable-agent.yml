@@ -68,6 +68,16 @@ jobs:
           echo "- **Allowed:** \`$ALLOWED\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Reason:** $REASON" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Execute live triager on GitHub issue
+        if: steps.preflight.outputs.allowed == 'true' && inputs.agent == 'triager' && inputs.issue_number != ''
+        env:
+          GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 .tinyteam-harness/scripts/tinyteam_cli.py run triager \
+            --repo-root . \
+            --issue "${{ inputs.issue_number }}"
+
       - name: Update 0-token human feedback & token metrics snapshot
         if: inputs.agent == 'team_tuner' || inputs.agent == 'pm'
         env:

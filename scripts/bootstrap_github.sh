@@ -54,6 +54,12 @@ create_label "size:S" "C2E0C6" "Small scoped change (skips Stage 1 planning)"
 create_label "size:M" "FEF2C0" "Medium scoped change (uses 2-stage Plan -> Code)"
 create_label "size:L" "F9D0C4" "Large change (uses 2-stage Plan -> Code; check approval limits)"
 
+# Priority & housekeeping labels
+create_label "priority:P0" "B60205" "Critical / owner-blocking priority (worked first)"
+create_label "priority:P1" "D93F0B" "High priority (owner-raised features & important bugs)"
+create_label "priority:P2" "FBCA04" "Normal priority (improvements & minor fixes)"
+create_label "tinyteam:dashboard" "1D76DB" "Pinned TinyTeam telemetry & effectiveness dashboard (skipped by triager)"
+
 echo "Bootstrapping milestones on $REPO..."
 for title in "v0-polish" "v1-roadmap" "v2-future"; do
   if ! gh api "repos/$REPO/milestones" --jq '.[].title' | grep -qx "$title"; then
