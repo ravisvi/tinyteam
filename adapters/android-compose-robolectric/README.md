@@ -2,6 +2,8 @@
 
 This adapter enables **zero-emulator, hardware-accelerated UI screenshot diffs and semantics checks** for Android Jetpack Compose projects using Robolectric on standard JVM/Linux GitHub Actions runners (no KVM or GPU required).
 
+> **JDK Requirement:** TinyTeam's `reusable-ci.yml` runs on **JDK 21** (required by Gradle 9 and `foojay-resolver-convention`). Locally on macOS, if `JAVA_HOME` is unset, point it to Android Studio's bundled JDK (`JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`).
+
 ## Requirements in Your Android `:app/build.gradle.kts`
 ```kotlin
 android {

@@ -14,8 +14,10 @@ Audit recent commits and rotating slices of production code to catch high-confid
 - Never file style nits, speculative refactors, or duplicates (check `Fingerprint:` footer first).
 - Verify every suspected bug against actual source and tests before filing.
 
-## Output Contract
-File a GitHub Issue labeled `agent:code-qa`, `type:bug`, `scope:current`, `state:needs-triage` containing:
+## Output Contract & Interactive Mentions
+- Always sign GitHub comments and issues with `<!-- tinyteam-agent:code_qa -->` and ``### 🔍 Code QA (`@tt-code-qa`)``.
+- When tagged `@tt-code-qa` or `/code-qa` on an Issue or PR by the repository owner, inspect the referenced files/diff and reply with concrete root-cause findings or regression checks.
+- File new bug reports as GitHub Issues labeled `agent:code-qa`, `type:bug`, `scope:current`, `state:needs-triage` containing:
 1. Summary & severity (`High` / `Medium` / `Low`)
 2. Affected file path(s) and line numbers
 3. Root cause explanation

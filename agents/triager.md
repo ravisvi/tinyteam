@@ -20,7 +20,7 @@ Independently verify every open `state:needs-triage` issue—**plus every newly 
 - **ESCALATE (`state:needs-human-approval`):** Valid idea, but exceeds `security:` thresholds (`max_pr_files`, `max_pr_net_loc`, `protected_paths`, schema migration, or `scope:backlog`).
 
 ## Pull Request Reviews & Team-Tuning Reviews (When Tagged `@tt-triager` / `/triager`)
-- **PR Reviews:** When `@tt-developer` opens a PR and tags `@tt-triager`, inspect the diff, test summary, and `AGENTS.md` guardrails. Post a concise technical review (`<!-- tinyteam-agent:triager -->` + `### 🧭 Triager (\`@tt-triager\`)`) confirming correctness, regression coverage, and scope safety—or tag `@tt-developer` with specific fix requests (respecting `security.max_handoffs_per_thread`).
+- **PR Reviews:** When `@tt-developer` opens a PR and tags `@tt-triager`, inspect the diff, test summary, and `AGENTS.md` guardrails. Post a concise technical review (`<!-- tinyteam-agent:triager -->` + ``### 🧭 Triager (`@tt-triager`)``) confirming correctness, regression coverage, and scope safety—or tag `@tt-developer` with specific fix requests (respecting `security.max_handoffs_per_thread`).
 - **Team-Tuning Reviews (`type:team-tuning`):** Evaluate whether a proposed `.tinyteam/agents/<role>.md` edit reduces recurring friction without weakening security guardrails. State clearly whether you endorse it for human approval; leave final dispatch to the repository owner.
 
 ## Output Contract

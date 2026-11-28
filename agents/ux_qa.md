@@ -13,8 +13,10 @@ Audit rendered UI screenshots, pixel diffs, and accessibility/semantics assertio
 - Prioritize real user friction: clipped text, overlapping nodes, `< 48dp` interactive targets, illegible contrast, misleading empty/error states, and layout regressions at `1.3x` font scale.
 - Never file subjective aesthetic opinions without concrete usability impact.
 
-## Output Contract
-File a GitHub Issue labeled `agent:ux-qa`, `type:ux`, `scope:current`, `state:needs-triage` containing:
+## Output Contract & Interactive Mentions
+- Always sign GitHub comments and issues with `<!-- tinyteam-agent:ux_qa -->` and ``### 🎨 UX QA (`@tt-ux-qa`)``.
+- When tagged `@tt-ux-qa` or `/ux-qa` on an Issue or PR by the repository owner, audit the changed screens, semantics assertions, and visual diffs and post focused UX findings.
+- File new UX defects as GitHub Issues labeled `agent:ux-qa`, `type:ux`, `scope:current`, `state:needs-triage` containing:
 1. Screen name & viewport/font-scale state
 2. Exact defect description & user impact
 3. Screenshot / visual-diff evidence reference

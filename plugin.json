@@ -1,11 +1,12 @@
 {
   "name": "tinyteam",
   "displayName": "TinyTeam",
-  "description": "Drop an autonomous 5-agent product & engineering team (code_qa, ux_qa, pm, triager, developer) plus opt-in weekly team_tuner feedback into any GitHub repository.",
+  "description": "Drop an autonomous 6-agent product & engineering team (code_qa, ux_qa, pm, triager, developer, team_tuner) with @tt-<role> comment routing, per-project playbook personalization, and a 0-token dispatcher into any GitHub repository.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Set up tinyteam for this repository",
-    "Run a tinyteam visual diff and JUnit test report check",
+    "Run tinyteam status and triage open issues",
+    "Check tinyteam dispatch for new issues and @tt-<role> mentions",
     "Sync our PRD into GitHub Feature Requests with tinyteam"
   ]
 }
