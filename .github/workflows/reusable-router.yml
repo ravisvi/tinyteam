@@ -5,8 +5,9 @@ on:
     inputs:
       issue_number:
         description: "GitHub issue or PR number"
-        required: true
+        required: false
         type: string
+        default: ""
       is_pr:
         description: "Whether the thread is a pull request"
         required: false
@@ -14,16 +15,19 @@ on:
         default: false
       comment_body:
         description: "Triggering comment body"
-        required: true
+        required: false
         type: string
+        default: ""
       comment_author:
         description: "Author of triggering comment"
-        required: true
+        required: false
         type: string
+        default: ""
       issue_author:
         description: "Author of original issue/PR"
-        required: true
+        required: false
         type: string
+        default: ""
       config_path:
         description: "Path to .tinyteam.yml"
         required: false
