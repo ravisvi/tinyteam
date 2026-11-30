@@ -169,6 +169,8 @@ python3 scripts/tinyteam_config.py --check templates/tinyteam.yml
 python3 -m unittest discover -s tests -v
 ```
 
-## License
+## License & Disclaimer
 
 [MIT](LICENSE)
+
+*Disclaimer: TinyTeam is a personal open-source project. All code and opinions here are my own and unrelated to my employer (Google).*
