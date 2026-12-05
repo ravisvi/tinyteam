@@ -68,25 +68,55 @@ Every repository has its own architecture, conventions, and review style. `team_
 
 ---
 
-## Security, Anti-Loop & Cost Controls
+## Autonomy Modes, Security & Cost Controls
 
-All security and PR-size knobs live in a single **`security:`** block in `.tinyteam.yml`:
+Configure how autonomous your repo is via `autonomy:`, `pr_review:`, `schedules:`, and `security:` in `.tinyteam.yml`:
 
 ```yaml
+autonomy:
+  # supervised (default) | auto_iterate | autonomous
+  mode: supervised
+  owner_issues_skip_pre_triage: false
+  developer_owns_merge: false
+  continue_queue_after_merge: false
+  max_review_cycles: 3
+
+pr_review:
+  pm_on_user_facing: true
+  pm_paths: ["**/ui/**", "**/res/**", "docs/PRD.md"]
+  ux_qa_paths: ["**/ui/**", "**/res/**", "**/snapshots/**"]
+  code_qa_on_pr_paths: []
+  require_staff_lgtm_before_merge: true
+
 security:
-  max_handoffs_per_thread: 4                     # Pause agent-to-agent handoffs after 4 consecutive agent replies until a human comments
+  max_handoffs_per_thread: 4                     # Round-based cap (parallel distinct reviewers = 1 round)
   owner_only_comment_triggers: true              # Ignore /<role> slash commands from non-owners on public repos
   require_owner_approval_for_tuner_and_external: true  # Developer NEVER auto-runs on tuner, team-tuning, or external issues without owner approval
-  max_pr_files: 6                                # Open Draft PR + explicit human approval banner if exceeded
+  max_pr_files: 6                                # Production-only file limit (excludes pr_limit_exclude_globs)
   max_pr_net_loc: 1000                           # Open Draft PR + explicit human approval banner if exceeded
+  pr_limit_exclude_globs:                        # Tests & golden PNGs never trigger false-positive Draft PRs
+    - "**/test/**"
+    - "**/tests/**"
+    - "**/snapshots/**"
+    - "**/*.png"
   protected_paths:                               # Always require Draft PR + explicit human approval when touched
     - app/src/main/AndroidManifest.xml
+
+schedules: {}                                    # Optional per-role 5-field cron overrides
 ```
 
-### Built-In Safety Invariants
-- **Prompt-Injection Safe by Default:** Any issue labeled `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or authored by an external user **never** auto-triggers `developer`—neither via label transitions nor via `/developer` agent handoffs. Explicit repository-owner approval is enforced before code changes run.
-- **Never Auto-Merges:** `developer` always works on feature branches and opens Pull Requests (`Closes #<N>`). Oversized or protected-path changes open as **Draft PRs** with a warning banner.
-- **Explicit Budget Opt-In (`$0/mo` Default):** [`templates/tinyteam.yml`](templates/tinyteam.yml) defaults to `token_budgets.monthly_budget_usd: 0.0` so no cloud LLM calls run until you explicitly set a soft monthly ceiling (e.g., `5.0`).
+| Mode | Issue Intake | Review Loop | Merge Ownership | Human Gate |
+| :--- | :--- | :--- | :--- | :--- |
+| **`supervised`** *(default)* | `triager` gates all issues | Single-pass review | Human merges every PR | Every PR |
+| **`auto_iterate`** | `triager` gates (owner fast-tracked) | Multi-round revision loop | Human merges after LGTM | Merge + risk triggers |
+| **`autonomous`** | Owner non-backlog issues skip pre-triage | Multi-round conditional review loop | `developer` owns merge after LGTM + green CI | Risk-only (`protected_paths`, oversized production diff, `team_tuner`/external issues, `> max_review_cycles`) |
+
+### Built-In Safety & Signal Invariants
+- **Prompt-Injection Safe by Default:** Any issue labeled `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, `scope:backlog`, or authored by an external user **never** auto-triggers `developer` or auto-merges—even in `autonomous` mode.
+- **Production-Only PR Limits:** `security.pr_limit_exclude_globs` excludes tests and snapshot PNGs from `max_pr_files`, while `security.protected_paths` is always enforced against every changed file.
+- **Round-Based Loop Breaker:** Parallel reviews from distinct roles (`pm` + `ux_qa`) count as one round instead of prematurely hitting `max_handoffs_per_thread`.
+- **Scannable, High-Signal Output:** Every agent playbook enforces a 1-line TL;DR/Verdict followed by 3–5 short bullets (zero prose walls; verbose logs go inside `<details>`).
+- **Explicit Budget Opt-In (`$0/mo` Default):** [`templates/tinyteam.yml`](templates/tinyteam.yml) defaults to `token_budgets.monthly_budget_usd: 0.0` so no cloud REST LLM calls run until you explicitly raise it.
 - **Zero-Dependency Python 3.9+ Core:** Every script in [`scripts/`](scripts/) runs on standard-library Python only—zero `pip install` fragility.
 
 ---

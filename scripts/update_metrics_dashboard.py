@@ -10,8 +10,10 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from tinyteam_roles import AgentRole, CORE_AGENT_ROLES
 
-KNOWN_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "triager", "developer", "team_tuner")
+
+KNOWN_AGENTS: Tuple[AgentRole, ...] = CORE_AGENT_ROLES
 
 
 @dataclass
@@ -59,19 +61,19 @@ def load_usage_records(usage_jsonl_path: Path) -> List[Dict[str, Any]]:
     return records
 
 
-def _detect_agent_from_labels(labels: Sequence[str]) -> Optional[str]:
-    """Extract canonical agent name from ``agent:*`` GitHub labels.
+def _detect_agent_from_labels(labels: Sequence[str]) -> Optional[AgentRole]:
+    """Extract canonical :class:`AgentRole` from ``agent:*`` GitHub labels.
 
     Args:
         labels: Sequence of GitHub label names attached to an issue or PR.
     """
-    mapping = {
-        "agent:code-qa": "code_qa",
-        "agent:ux-qa": "ux_qa",
-        "agent:pm": "pm",
-        "agent:triager": "triager",
-        "agent:developer": "developer",
-        "agent:team-tuner": "team_tuner",
+    mapping: Dict[str, AgentRole] = {
+        "agent:code-qa": AgentRole.CODE_QA,
+        "agent:ux-qa": AgentRole.UX_QA,
+        "agent:pm": AgentRole.PM,
+        "agent:triager": AgentRole.TRIAGER,
+        "agent:developer": AgentRole.DEVELOPER,
+        "agent:team-tuner": AgentRole.TEAM_TUNER,
     }
     for label in labels:
         if label in mapping:

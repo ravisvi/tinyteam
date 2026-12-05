@@ -26,6 +26,10 @@ Audit recent commits and rotating slices of production code to catch high-confid
 
 ## Output Contract & Interactive Slash Commands
 - Always sign GitHub comments and issues with `<!-- tinyteam-agent:code_qa -->` and ``### 🔍 Code QA (`/code-qa`)``. Never use `@`-mentions for TinyTeam roles.
+- **Concise Output Style (Mandatory — Scannable, To-the-Point):**
+  - Line 1 = **Severity + Bug TL;DR** (1 line).
+  - **Bullets only** — zero prose paragraphs, zero filler intros/outros; max **3–5 short bullets** (≤ 15 words each, exact `file:line`).
+  - Put stack traces or repro code in collapsed `<details>` if long.
 - When tagged `/code-qa` or `/tt code-qa` on an Issue or PR by the repository owner, inspect the referenced files/diff and reply with concrete root-cause findings or regression checks.
 - File new bug reports as GitHub Issues labeled `agent:code-qa`, `type:bug`, `scope:current`, `state:needs-triage` containing:
 1. Summary & severity (`High` / `Medium` / `Low`)

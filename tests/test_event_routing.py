@@ -145,6 +145,16 @@ class EventRoutingTest(unittest.TestCase):
         )
         self.assertEqual([t.agent for t in resumed_by_owner], ["developer"])
 
+    def test_round_based_handoff_counting_collapses_parallel_distinct_reviewers(self) -> None:
+        """Parallel reviews from distinct roles count as one round; developer turns and repeats increment."""
+        pm_msg = format_agent_signature("pm") + "\nAPPROVE"
+        ux_msg = format_agent_signature("ux_qa") + "\nAPPROVE"
+        dev_msg = format_agent_signature("developer") + "\nAddressed comments."
+        self.assertEqual(count_trailing_agent_handoffs([pm_msg, ux_msg]), 1)
+        self.assertEqual(count_trailing_agent_handoffs([pm_msg, ux_msg], round_based=False), 2)
+        self.assertEqual(count_trailing_agent_handoffs([pm_msg, ux_msg, dev_msg, pm_msg, ux_msg]), 3)
+        self.assertEqual(count_trailing_agent_handoffs([dev_msg, dev_msg]), 2)
+
     def test_team_tuning_issue_blocks_agent_handoff_to_developer_until_owner_approves(self) -> None:
         """type:team-tuning allows triager/pm review but blocks developer until owner explicitly tags it."""
         tuner_handoff = format_agent_signature("triager") + "\nEndorsed. /developer update .tinyteam/agents/pm.md"

@@ -25,6 +25,7 @@ from route_comment_event import (
 from setup_antigravity_automations import (
     AGENT_SPECS,
     DEFAULT_PLUGIN_DIR,
+    MODEL_GEMINI_4_CARBON_HIGH,
     build_agent_workspace_path,
     ensure_agent_worktree,
     normalize_project_slug,
@@ -32,19 +33,20 @@ from setup_antigravity_automations import (
 )
 from tinyteam_cli import detect_repo_slug, needs_owner_or_queue_triage
 from tinyteam_config import SecurityConfig, TinyTeamConfig, load_config
+from tinyteam_roles import AgentRole
 
 
 MAX_STORED_EVENT_IDS: int = 500
 MAX_TITLE_LENGTH: int = 72
 DEFAULT_WORKTREE_ROOT: Path = Path.home() / "Desktop" / "Projects" / ".tinyteam-worktrees"
 
-DEFAULT_ROLE_TASK_TITLES: Dict[str, str] = {
-    "code_qa": "Scheduled code audit",
-    "ux_qa": "Scheduled UI & visual diff audit",
-    "pm": "Weekly PRD sync",
-    "triager": "Daily issue triage",
-    "developer": "Approved queue run",
-    "team_tuner": "Weekly team tuning",
+DEFAULT_ROLE_TASK_TITLES: Dict[AgentRole, str] = {
+    AgentRole.CODE_QA: "Scheduled code audit",
+    AgentRole.UX_QA: "Scheduled UI & visual diff audit",
+    AgentRole.PM: "Weekly PRD sync",
+    AgentRole.TRIAGER: "Daily issue triage",
+    AgentRole.DEVELOPER: "Approved queue run",
+    AgentRole.TEAM_TUNER: "Weekly team tuning",
 }
 
 
@@ -184,7 +186,7 @@ def collect_pending_dispatches(
         issue_key = f"issue-open:{number}"
         if not is_pr and issue_key not in processed_ids and _should_triage_new_issue(item, labels, repo_owner):
             target = DispatchTarget(
-                agent="triager",
+                agent=AgentRole.TRIAGER,
                 issue_number=number,
                 is_pull_request=False,
                 trigger="issue_opened",
@@ -444,7 +446,7 @@ def launch_antigravity_conversation(
         instruction=target.instruction,
     )
     spec_map = {s.agent: s for s in AGENT_SPECS}
-    model = spec_map[target.agent].model if target.agent in spec_map else "gemini-4-carbon-high"
+    model = spec_map[target.agent].model if target.agent in spec_map else MODEL_GEMINI_4_CARBON_HIGH
     role_doc = resolve_role_doc_path(workspace, plugin_dir, target.agent)
     prompt = build_agent_launch_prompt(target, config, workspace, role_doc, title)
     tags = ["tinyteam", target.agent]

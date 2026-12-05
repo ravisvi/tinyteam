@@ -7,3 +7,4 @@ These guardrails apply whenever humans or TinyTeam agents modify `ravisvi/tinyte
 3. **KISS & Small Modular Functions:** Keep functions focused (`5–25` lines) with clear docstrings covering every class and parameter.
 4. **Mandatory Verification:** Run `python3 -m unittest discover -s tests -v` and `python3 -m py_compile scripts/*.py` before opening any PR.
 5. **Zero Committed Secrets:** Never commit API keys, tokens, or private repository details into `tinyteam`.
+6. **Readable, Typed Code & Inclusive Docs:** Prefer shared typed enums (e.g., `StrEnum`-compatible enums in `scripts/tinyteam_roles.py`) over raw string matching for roles/modes/states; extract opaque literals (cron expressions, regexes, magic thresholds) into descriptive static constants that explain what they represent; keep docs and comments respectful and inclusive.

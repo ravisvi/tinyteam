@@ -12,28 +12,16 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from tinyteam_config import load_config
+from tinyteam_roles import ROLE_ALIASES, AgentRole
 
 
-ROLE_ALIASES: Dict[str, str] = {
-    "triager": "triager",
-    "developer": "developer",
-    "dev": "developer",
-    "pm": "pm",
-    "code-qa": "code_qa",
-    "code_qa": "code_qa",
-    "ux-qa": "ux_qa",
-    "ux_qa": "ux_qa",
-    "team-tuner": "team_tuner",
-    "team_tuner": "team_tuner",
-}
-
-ROLE_BANNERS: Dict[str, str] = {
-    "triager": "🧭 Triager (`/triager`)",
-    "developer": "🛠️ Developer (`/developer`)",
-    "pm": "📋 PM (`/pm`)",
-    "code_qa": "🔍 Code QA (`/code-qa`)",
-    "ux_qa": "🎨 UX QA (`/ux-qa`)",
-    "team_tuner": "🎛️ Team Tuner (`/team-tuner`)",
+ROLE_BANNERS: Dict[AgentRole, str] = {
+    AgentRole.TRIAGER: "🧭 Triager (`/triager`)",
+    AgentRole.DEVELOPER: "🛠️ Developer (`/developer`)",
+    AgentRole.PM: "📋 PM (`/pm`)",
+    AgentRole.CODE_QA: "🔍 Code QA (`/code-qa`)",
+    AgentRole.UX_QA: "🎨 UX QA (`/ux-qa`)",
+    AgentRole.TEAM_TUNER: "🎛️ Team Tuner (`/team-tuner`)",
 }
 
 # Matches `/role`, `/tt role`, or `/tt-role` outside paths, URLs, backticks, and fenced code.
@@ -130,19 +118,39 @@ def extract_mentioned_agents(body: str) -> List[str]:
     return found
 
 
-def count_trailing_agent_handoffs(comment_bodies: Sequence[str]) -> int:
-    """Count consecutive TinyTeam-authored comments since the last human comment in a thread.
+def count_trailing_agent_handoffs(comment_bodies: Sequence[str], round_based: bool = True) -> int:
+    """Count trailing TinyTeam handoff rounds since the last human comment in a thread.
+
+    When ``round_based`` is True (default), consecutive reviews by distinct non-developer roles
+    (e.g., parallel ``pm`` + ``ux_qa`` reviews) count as one round instead of burning multiple
+    handoffs, while repeated messages from the same role or ``developer`` turns start a new round.
 
     Args:
         comment_bodies: Chronological sequence of comment bodies in the issue/PR thread.
+        round_based: When True, collapse parallel distinct reviewer replies into one round.
     """
-    streak = 0
+    trailing_senders: List[str] = []
     for body in reversed(comment_bodies):
-        if detect_sender_agent(body) is not None:
-            streak += 1
+        sender = detect_sender_agent(body)
+        if sender is not None:
+            trailing_senders.append(sender)
         else:
             break
-    return streak
+    if not round_based:
+        return len(trailing_senders)
+    trailing_senders.reverse()
+    rounds = 0
+    active_reviewers: set[str] = set()
+    for sender in trailing_senders:
+        if sender == AgentRole.DEVELOPER:
+            rounds += 1
+            active_reviewers.clear()
+        elif not active_reviewers or sender in active_reviewers:
+            rounds += 1
+            active_reviewers = {sender}
+        else:
+            active_reviewers.add(sender)
+    return rounds
 
 
 def route_comment_event(
@@ -208,12 +216,12 @@ def route_comment_event(
         # issues via an agent handoff; only a direct human comment from repository_owner can dispatch it.
         if (
             require_owner_approval_for_tuner_and_external
-            and agent == "developer"
+            and agent == AgentRole.DEVELOPER
             and (is_sensitive_issue or is_external_issue)
         ):
             if not (is_owner_comment and sender_agent is None):
                 continue
-        if agent == "developer" and "scope:backlog" in issue_labels and not (is_owner_comment and sender_agent is None):
+        if agent == AgentRole.DEVELOPER and "scope:backlog" in issue_labels and not (is_owner_comment and sender_agent is None):
             continue
         targets.append(
             DispatchTarget(

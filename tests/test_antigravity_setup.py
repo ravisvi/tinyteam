@@ -134,6 +134,43 @@ class AntigravitySetupTest(unittest.TestCase):
         self.assertIn("dispatch_events.py", dispatch_content)
         self.assertIn("--launch", dispatch_content)
 
+    def test_setup_applies_mode_presets_and_explicit_schedule_overrides(self) -> None:
+        """Respects autonomy.mode schedule presets and per-role schedules: overrides in .tinyteam.yml."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "auto"
+            repo.mkdir()
+            (repo / ".tinyteam.yml").write_text(
+                "project:\n  name: AutoApp\nadapter: python-unittest\n"
+                "commands:\n  test: python3 -m unittest\n"
+                "autonomy:\n  mode: autonomous\n"
+                "schedules:\n  pm: '0 8 * * *'\n",
+                encoding="utf-8",
+            )
+            created = setup_project_automations(
+                repo_root=repo,
+                worktree_root=root / "wt",
+                sidecars_dir=root / "sc",
+                plugin_dir=root / "pl",
+                timezone_iana="America/Los_Angeles",
+                create_worktrees=False,
+            )
+            by_name = {c["display_name"]: c["cron"] for c in created}
+            self.assertEqual(by_name["pm"], "CRON_TZ=America/Los_Angeles 0 8 * * *")
+            self.assertEqual(by_name["developer"], "CRON_TZ=America/Los_Angeles 30 */3 * * *")
+            self.assertEqual(
+                by_name["dispatcher"],
+                "CRON_TZ=America/Los_Angeles 0 0,2,4,6,8,10,12,14,15-22 * * *",
+            )
+
+    def test_all_agent_playbooks_enforce_concise_bullets_only_style(self) -> None:
+        """Every default playbook in agents/*.md includes the mandatory concise bullets-only rule."""
+        agents_dir = Path(__file__).resolve().parents[1] / "agents"
+        for playbook in sorted(agents_dir.glob("*.md")):
+            text = playbook.read_text(encoding="utf-8")
+            self.assertIn("Concise Output Style", text, playbook.name)
+            self.assertIn("Bullets only", text, playbook.name)
+
 
 if __name__ == "__main__":
     unittest.main()

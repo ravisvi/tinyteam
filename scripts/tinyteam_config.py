@@ -6,8 +6,11 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from tinyteam_roles import AutonomyMode
 
 
 DEFAULT_MAX_FILES: int = 6
@@ -15,6 +18,70 @@ DEFAULT_MAX_NET_LOC: int = 1000
 DEFAULT_MAX_HANDOFFS_PER_THREAD: int = 4
 DEFAULT_MONTHLY_BUDGET_USD: float = 0.0
 DEFAULT_MAX_TOKENS_PER_RUN: int = 120_000
+DEFAULT_AUTONOMY_MODE: str = AutonomyMode.SUPERVISED
+DEFAULT_MAX_REVIEW_CYCLES: int = 3
+VALID_AUTONOMY_MODES: Tuple[AutonomyMode, ...] = (
+    AutonomyMode.SUPERVISED,
+    AutonomyMode.AUTO_ITERATE,
+    AutonomyMode.AUTONOMOUS,
+)
+
+
+@dataclass(frozen=True)
+class AutonomyConfig:
+    """Declarative autonomy mode and merge-loop policy loaded from ``autonomy:`` in ``.tinyteam.yml``.
+
+    Args:
+        mode: Operating mode (``supervised``, ``auto_iterate``, or ``autonomous``).
+        owner_issues_skip_pre_triage: When True, owner-authored non-backlog issues dispatch directly to ``developer``.
+        developer_owns_merge: When True, ``developer`` rebases and squash-merges PRs after ``staff`` LGTM + green CI.
+        continue_queue_after_merge: When True, ``developer`` picks up the next queued issue immediately after merging.
+        max_review_cycles: Maximum review/revision cycles before escalating to ``state:needs-human-approval``.
+    """
+
+    mode: str = DEFAULT_AUTONOMY_MODE
+    owner_issues_skip_pre_triage: bool = False
+    developer_owns_merge: bool = False
+    continue_queue_after_merge: bool = False
+    max_review_cycles: int = DEFAULT_MAX_REVIEW_CYCLES
+
+
+@dataclass(frozen=True)
+class PrReviewConfig:
+    """Path-aware PR review routing rules loaded from ``pr_review:`` in ``.tinyteam.yml``.
+
+    Args:
+        pm_on_user_facing: When True, route ``pm`` on PRs matching ``pm_paths`` or user-facing labels.
+        pm_paths: Repo-relative globs whose changes require ``pm`` product review.
+        ux_qa_paths: Repo-relative globs whose changes require conditional ``ux_qa`` visual/layout review.
+        code_qa_on_pr_paths: Optional high-risk globs that opt into ``code_qa`` review on PRs.
+        require_staff_lgtm_before_merge: When True, ``staff`` LGTM on the latest PR commit SHA is required before merge.
+    """
+
+    pm_on_user_facing: bool = True
+    pm_paths: Tuple[str, ...] = field(default_factory=tuple)
+    ux_qa_paths: Tuple[str, ...] = field(default_factory=tuple)
+    code_qa_on_pr_paths: Tuple[str, ...] = field(default_factory=tuple)
+    require_staff_lgtm_before_merge: bool = True
+
+
+@dataclass(frozen=True)
+class PrRiskAssessment:
+    """Result of evaluating PR diff paths and LOC against ``security:`` limits.
+
+    Args:
+        requires_human_approval: True when protected paths or production-only file/LOC limits are tripped.
+        reasons: Human-readable list of triggered risk checks.
+        production_files: Changed file paths counted after excluding ``pr_limit_exclude_globs``.
+        excluded_files: Changed file paths excluded from file-count limits (e.g., tests and golden PNGs).
+        protected_hits: Changed file paths matching ``security.protected_paths``.
+    """
+
+    requires_human_approval: bool
+    reasons: Tuple[str, ...]
+    production_files: Tuple[str, ...]
+    excluded_files: Tuple[str, ...]
+    protected_hits: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -22,13 +89,14 @@ class SecurityConfig:
     """Consolidated security & anti-loop guardrails loaded from the ``security:`` section of ``.tinyteam.yml``.
 
     Args:
-        max_handoffs_per_thread: Max chained agent handoffs per issue/PR thread before requiring human input.
+        max_handoffs_per_thread: Max chained agent handoff rounds per issue/PR thread before requiring human input.
         owner_only_comment_triggers: When True, only repository owner and trusted handoffs may trigger agents via comments.
         require_owner_approval_for_tuner_and_external: When True, ``developer`` never auto-runs on ``team_tuner``,
             ``type:harness-feedback``, ``type:team-tuning``, or external-author issues without explicit owner approval.
-        max_pr_files: Maximum modified source files before flagging an oversized Draft PR.
+        max_pr_files: Maximum modified production files before flagging an oversized Draft PR.
         max_pr_net_loc: Maximum net lines changed before flagging an oversized Draft PR.
-        protected_paths: Repo-relative file paths that always require explicit human approval.
+        protected_paths: Repo-relative file paths or globs that always require explicit human approval.
+        pr_limit_exclude_globs: Repo-relative globs excluded from ``max_pr_files`` counting (never bypasses ``protected_paths``).
     """
 
     max_handoffs_per_thread: int = DEFAULT_MAX_HANDOFFS_PER_THREAD
@@ -37,6 +105,7 @@ class SecurityConfig:
     max_pr_files: int = DEFAULT_MAX_FILES
     max_pr_net_loc: int = DEFAULT_MAX_NET_LOC
     protected_paths: Tuple[str, ...] = field(default_factory=tuple)
+    pr_limit_exclude_globs: Tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -58,10 +127,13 @@ class TinyTeamConfig:
         active_scope_label: Label for buildable current-release issues.
         backlog_scope_label: Label for future roadmap issues excluded from ``developer``.
         security: Consolidated :class:`SecurityConfig` guardrails.
+        autonomy: Declarative :class:`AutonomyConfig` mode and merge-loop settings.
+        pr_review: Path-aware :class:`PrReviewConfig` reviewer routing settings.
+        schedules: Optional per-role 5-field cron overrides from ``schedules:``.
         max_files: Alias mirroring ``security.max_pr_files`` for compatibility.
         max_net_loc: Alias mirroring ``security.max_pr_net_loc`` for compatibility.
         protected_paths: Alias mirroring ``security.protected_paths`` for compatibility.
-        models: Mapping of logical model roles (``scanner``, ``planner``, ``triager``, ``coder``, ``team_tuner``).
+        models: Mapping of logical model roles (``scanner``, ``planner``, ``triager``, ``staff``, ``coder``, ``team_tuner``).
         failover_chain: Ordered list of fallback model identifiers on quota errors.
         monthly_budget_usd: Soft monthly spend ceiling in USD (``0.0`` = opt-in guard).
         max_tokens_per_run: Hard per-run token cap.
@@ -84,6 +156,9 @@ class TinyTeamConfig:
     active_scope_label: str = "scope:current"
     backlog_scope_label: str = "scope:backlog"
     security: SecurityConfig = field(default_factory=SecurityConfig)
+    autonomy: AutonomyConfig = field(default_factory=AutonomyConfig)
+    pr_review: PrReviewConfig = field(default_factory=PrReviewConfig)
+    schedules: Dict[str, str] = field(default_factory=dict)
     max_files: int = DEFAULT_MAX_FILES
     max_net_loc: int = DEFAULT_MAX_NET_LOC
     protected_paths: Tuple[str, ...] = field(default_factory=tuple)
@@ -105,6 +180,8 @@ def _parse_scalar(raw_value: str) -> Any:
     value = raw_value.strip()
     if value == "[]":
         return []
+    if value == "{}":
+        return {}
     if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
         return value[1:-1]
     lowered = value.lower()
@@ -189,6 +266,159 @@ def _next_non_empty_starts_with_dash(lines: List[str], start_index: int) -> bool
     return False
 
 
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Compile a repo-relative glob supporting ``**``, ``*``, and ``?`` into a regex.
+
+    Args:
+        pattern: POSIX-style repo-relative path or glob pattern (e.g., ``**/test/**``).
+    """
+    normalized = pattern.strip().lstrip("./").replace("\\", "/")
+    parts: List[str] = ["^"]
+    idx = 0
+    while idx < len(normalized):
+        if normalized[idx : idx + 3] == "**/":
+            parts.append("(?:.*/)?")
+            idx += 3
+        elif normalized[idx : idx + 3] == "/**":
+            parts.append("(?:/.*)?")
+            idx += 3
+        elif normalized[idx : idx + 2] == "**":
+            parts.append(".*")
+            idx += 2
+        elif normalized[idx] == "*":
+            parts.append("[^/]*")
+            idx += 1
+        elif normalized[idx] == "?":
+            parts.append("[^/]")
+            idx += 1
+        else:
+            parts.append(re.escape(normalized[idx]))
+            idx += 1
+    parts.append("$")
+    return re.compile("".join(parts))
+
+
+def matches_any_glob(path: str, patterns: Sequence[str]) -> bool:
+    """Return True if repo-relative ``path`` matches any glob in ``patterns``.
+
+    Args:
+        path: Repo-relative POSIX file path.
+        patterns: Sequence of exact paths or glob patterns.
+    """
+    normalized = path.strip().lstrip("./").replace("\\", "/")
+    return any(_glob_to_regex(pat).match(normalized) is not None for pat in patterns if pat.strip())
+
+
+def filter_production_files(
+    changed_files: Sequence[str],
+    exclude_globs: Sequence[str],
+) -> Tuple[List[str], List[str]]:
+    """Split ``changed_files`` into ``(production_files, excluded_files)`` using ``exclude_globs``.
+
+    Args:
+        changed_files: All repo-relative paths modified in a pull request.
+        exclude_globs: Globs excluded from file-count limits (e.g., tests and snapshots).
+    """
+    production: List[str] = []
+    excluded: List[str] = []
+    for path in changed_files:
+        if exclude_globs and matches_any_glob(path, exclude_globs):
+            excluded.append(path)
+        else:
+            production.append(path)
+    return production, excluded
+
+
+def evaluate_pr_risk(
+    changed_files: Sequence[str],
+    net_loc: int,
+    security: SecurityConfig,
+    production_net_loc: Optional[int] = None,
+) -> PrRiskAssessment:
+    """Evaluate PR changed files and LOC against ``security:`` thresholds and protected paths.
+
+    Args:
+        changed_files: All repo-relative paths modified in the PR.
+        net_loc: Total net lines changed across the PR.
+        security: Loaded :class:`SecurityConfig` guardrails.
+        production_net_loc: Optional net LOC across production files only (defaults to ``net_loc``).
+    """
+    production, excluded = filter_production_files(changed_files, security.pr_limit_exclude_globs)
+    protected_hits = [p for p in changed_files if matches_any_glob(p, security.protected_paths)]
+    counted_loc = net_loc if production_net_loc is None else production_net_loc
+    reasons: List[str] = []
+    if protected_hits:
+        reasons.append(f"Touches protected path(s): {', '.join(protected_hits)}")
+    if len(production) > security.max_pr_files:
+        reasons.append(f"Production files ({len(production)}) exceed max_pr_files ({security.max_pr_files})")
+    if counted_loc > security.max_pr_net_loc:
+        reasons.append(f"Production net LOC ({counted_loc}) exceeds max_pr_net_loc ({security.max_pr_net_loc})")
+    return PrRiskAssessment(
+        requires_human_approval=bool(reasons),
+        reasons=tuple(reasons),
+        production_files=tuple(production),
+        excluded_files=tuple(excluded),
+        protected_hits=tuple(protected_hits),
+    )
+
+
+def _parse_autonomy(raw_autonomy: Dict[str, Any]) -> AutonomyConfig:
+    """Build :class:`AutonomyConfig` with safe mode-appropriate defaults.
+
+    Args:
+        raw_autonomy: Parsed ``autonomy:`` mapping from `.tinyteam.yml`.
+    """
+    mode = str(raw_autonomy.get("mode", DEFAULT_AUTONOMY_MODE)).strip()
+    is_autonomous = mode == AutonomyMode.AUTONOMOUS
+    return AutonomyConfig(
+        mode=mode,
+        owner_issues_skip_pre_triage=bool(raw_autonomy.get("owner_issues_skip_pre_triage", is_autonomous)),
+        developer_owns_merge=bool(raw_autonomy.get("developer_owns_merge", is_autonomous)),
+        continue_queue_after_merge=bool(raw_autonomy.get("continue_queue_after_merge", is_autonomous)),
+        max_review_cycles=int(raw_autonomy.get("max_review_cycles", DEFAULT_MAX_REVIEW_CYCLES)),
+    )
+
+
+def _parse_pr_review(raw_pr_review: Dict[str, Any]) -> PrReviewConfig:
+    """Build :class:`PrReviewConfig` from the ``pr_review:`` mapping.
+
+    Args:
+        raw_pr_review: Parsed ``pr_review:`` mapping from `.tinyteam.yml`.
+    """
+    return PrReviewConfig(
+        pm_on_user_facing=bool(raw_pr_review.get("pm_on_user_facing", True)),
+        pm_paths=tuple(str(item) for item in raw_pr_review.get("pm_paths", [])),
+        ux_qa_paths=tuple(str(item) for item in raw_pr_review.get("ux_qa_paths", [])),
+        code_qa_on_pr_paths=tuple(str(item) for item in raw_pr_review.get("code_qa_on_pr_paths", [])),
+        require_staff_lgtm_before_merge=bool(raw_pr_review.get("require_staff_lgtm_before_merge", True)),
+    )
+
+
+def _parse_schedules(raw_schedules: Dict[str, Any]) -> Dict[str, str]:
+    """Normalize optional per-role 5-field cron overrides from ``schedules:``.
+
+    Args:
+        raw_schedules: Parsed ``schedules:`` mapping from `.tinyteam.yml`.
+    """
+    return {
+        str(role).strip(): str(expr).strip()
+        for role, expr in raw_schedules.items()
+        if str(expr).strip()
+    }
+
+
+def _validate_cron_expression(role: str, expr: str) -> None:
+    """Ensure ``expr`` is a standard 5-field crontab expression without ``?``.
+
+    Args:
+        role: Agent role name owning the schedule entry.
+        expr: Cron string from ``schedules:<role>``.
+    """
+    fields = expr.split()
+    if len(fields) != 5 or "?" in expr:
+        raise ValueError(f"schedules.{role} must be a valid 5-field cron expression (got '{expr}')")
+
+
 def load_config(config_path: Path) -> TinyTeamConfig:
     """Load and validate a `.tinyteam.yml` file into a :class:`TinyTeamConfig`.
 
@@ -213,6 +443,7 @@ def load_config(config_path: Path) -> TinyTeamConfig:
     failover = tuple(str(item) for item in models_raw.get("failover_chain", []))
     raw_protected = security_raw.get("protected_paths", oversized.get("protected_paths", []))
     protected = tuple(str(item) for item in raw_protected)
+    exclude_globs = tuple(str(item) for item in security_raw.get("pr_limit_exclude_globs", []))
     max_files = int(security_raw.get("max_pr_files", oversized.get("max_files", DEFAULT_MAX_FILES)))
     max_net_loc = int(security_raw.get("max_pr_net_loc", oversized.get("max_net_loc", DEFAULT_MAX_NET_LOC)))
     security = SecurityConfig(
@@ -224,6 +455,7 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         max_pr_files=max_files,
         max_pr_net_loc=max_net_loc,
         protected_paths=protected,
+        pr_limit_exclude_globs=exclude_globs,
     )
 
     config = TinyTeamConfig(
@@ -241,6 +473,9 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         active_scope_label=str(scopes.get("active_label", "scope:current")).strip(),
         backlog_scope_label=str(scopes.get("backlog_label", "scope:backlog")).strip(),
         security=security,
+        autonomy=_parse_autonomy(raw.get("autonomy", {})),
+        pr_review=_parse_pr_review(raw.get("pr_review", {})),
+        schedules=_parse_schedules(raw.get("schedules", {})),
         max_files=max_files,
         max_net_loc=max_net_loc,
         protected_paths=protected,
@@ -257,7 +492,7 @@ def load_config(config_path: Path) -> TinyTeamConfig:
 
 
 def validate_config(config: TinyTeamConfig) -> None:
-    """Validate required fields and numeric bounds on :class:`TinyTeamConfig`.
+    """Validate required fields, autonomy modes, schedules, and numeric bounds on :class:`TinyTeamConfig`.
 
     Args:
         config: Parsed configuration object to validate.
@@ -272,6 +507,14 @@ def validate_config(config: TinyTeamConfig) -> None:
         raise ValueError("security.max_pr_net_loc must be >= 1")
     if config.security.max_handoffs_per_thread < 1:
         raise ValueError("security.max_handoffs_per_thread must be >= 1")
+    if config.autonomy.mode not in VALID_AUTONOMY_MODES:
+        raise ValueError(f"autonomy.mode must be one of {', '.join(VALID_AUTONOMY_MODES)}")
+    if config.autonomy.mode == AutonomyMode.SUPERVISED and config.autonomy.developer_owns_merge:
+        raise ValueError("autonomy.developer_owns_merge cannot be true in supervised mode")
+    if config.autonomy.max_review_cycles < 1:
+        raise ValueError("autonomy.max_review_cycles must be >= 1")
+    for role, expr in config.schedules.items():
+        _validate_cron_expression(role, expr)
     if config.monthly_budget_usd < 0.0:
         raise ValueError("token_budgets.monthly_budget_usd must be >= 0.0")
     if config.upstream_mode not in ("issue", "issue_and_draft_pr"):
@@ -288,7 +531,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--check", required=True, help="Path to .tinyteam.yml to validate.")
     args = parser.parse_args(argv)
     config = load_config(Path(args.check))
-    print(f"OK: {config.project_name} ({config.adapter}, budget=${config.monthly_budget_usd:.2f}/mo)")
+    print(
+        f"OK: {config.project_name} ({config.adapter}, mode={config.autonomy.mode}, "
+        f"budget=${config.monthly_budget_usd:.2f}/mo)"
+    )
     return 0
 
 

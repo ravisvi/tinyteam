@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 from tinyteam_config import TinyTeamConfig, load_config
+from tinyteam_roles import AgentRole, DISCOVERY_ROLES
 from update_metrics_dashboard import load_usage_records
 
 
@@ -25,7 +26,7 @@ SENSITIVE_TUNER_LABELS: Tuple[str, ...] = (
     "type:harness-feedback",
     "type:team-tuning",
 )
-DISCOVERY_AGENTS: Tuple[str, ...] = ("code_qa", "ux_qa", "pm", "team_tuner")
+DISCOVERY_AGENTS: Tuple[AgentRole, ...] = DISCOVERY_ROLES
 
 # Approximate USD per 1M tokens (input, output) for soft budget accounting.
 MODEL_RATES_PER_MILLION: Dict[str, Tuple[float, float]] = {
@@ -191,12 +192,13 @@ def resolve_model_pool(agent: str, config: TinyTeamConfig, stage: str = "primary
         stage: ``primary`` or ``plan`` (for ``developer`` Stage 1 planning).
     """
     role_map = {
-        "code_qa": "scanner",
-        "ux_qa": "scanner",
-        "pm": "planner",
-        "triager": "triager",
-        "team_tuner": "team_tuner",
-        "developer": "planner" if stage == "plan" else "coder",
+        AgentRole.CODE_QA: "scanner",
+        AgentRole.UX_QA: "scanner",
+        AgentRole.PM: "planner",
+        AgentRole.TRIAGER: "triager",
+        AgentRole.STAFF: "staff",
+        AgentRole.TEAM_TUNER: "team_tuner",
+        AgentRole.DEVELOPER: "planner" if stage == "plan" else "coder",
     }
     role_key = role_map.get(agent, "coder")
     primary = config.models.get(role_key, "gemini-2.5-pro")
@@ -355,10 +357,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     usage = load_usage_records(Path(args.usage_jsonl))
     budget = check_monthly_budget(args.agent, config, usage)
     decision = budget
-    if decision.allowed and args.agent == "developer":
+    if decision.allowed and args.agent == AgentRole.DEVELOPER:
         labels = [lbl.strip() for lbl in args.issue_labels.split(",") if lbl.strip()]
         decision = can_developer_run_on_issue(labels, args.issue_author, args.approving_actor, args.repo_owner)
-    if decision.allowed and args.last_sha and args.agent in ("code_qa", "ux_qa"):
+    if decision.allowed and args.last_sha and args.agent in (AgentRole.CODE_QA, AgentRole.UX_QA):
         changed = _git_changed_files(args.last_sha)
         if not changed:
             decision = RunDecision(False, f"0-token skip: no files changed since {args.last_sha[:8]}.")
