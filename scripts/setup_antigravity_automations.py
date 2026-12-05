@@ -13,6 +13,7 @@ import sys
 from typing import Dict, List, Optional, Sequence
 
 from tinyteam_config import TinyTeamConfig, load_config
+from tinyteam_roles import AgentRole, AutonomyMode, DISPATCHER_NAME
 
 
 DEFAULT_TIMEZONE: str = "America/Los_Angeles"
@@ -25,14 +26,14 @@ class AgentScheduleSpec:
     """Declarative Antigravity schedule, model, and prompt metadata for one TinyTeam role.
 
     Args:
-        agent: Canonical TinyTeam role name (e.g., ``code_qa``).
+        agent: Canonical TinyTeam :class:`AgentRole` (e.g., ``AgentRole.CODE_QA``).
         cron: 5-field local cron expression (without ``CRON_TZ=`` prefix).
         model: Antigravity model identifier passed via ``--model=``.
         summary: Short human-readable description shown in the Automations dashboard.
         needs_write: Whether the agent edits code/branches (``developer``) vs. read-only analysis.
     """
 
-    agent: str
+    agent: AgentRole
     cron: str
     model: str
     summary: str
@@ -41,38 +42,38 @@ class AgentScheduleSpec:
 
 AGENT_SPECS: Sequence[AgentScheduleSpec] = (
     AgentScheduleSpec(
-        agent="code_qa",
+        agent=AgentRole.CODE_QA,
         cron="0 1 * * 1,3,5",
         model="gemini-4-hydrogen-high",
         summary="Mon/Wed/Fri 1:00 AM: audits recent commits and source slices for bugs and files GitHub issues.",
     ),
     AgentScheduleSpec(
-        agent="ux_qa",
+        agent=AgentRole.UX_QA,
         cron="0 2 * * 2,4",
         model="gemini-4-hydrogen-high",
         summary="Tue/Thu 2:00 AM: runs UI tests & visual diffs to catch layout, accessibility, and visual defects.",
     ),
     AgentScheduleSpec(
-        agent="pm",
+        agent=AgentRole.PM,
         cron="0 3 * * 0",
         model="gemini-4-neon-high",
         summary="Sun 3:00 AM: syncs PRD roadmap items and surfaces high-utility feature requests with low noise.",
     ),
     AgentScheduleSpec(
-        agent="triager",
+        agent=AgentRole.TRIAGER,
         cron="0 4 * * *",
         model="gemini-4-carbon-high",
         summary="Daily 4:00 AM: verifies queued and owner-raised issues, assigns P0/P1/P2 priorities, and gates scope.",
     ),
     AgentScheduleSpec(
-        agent="developer",
+        agent=AgentRole.DEVELOPER,
         cron="0 5 * * *",
         model="gemini-4-hydrogen-high",
         summary="Daily 5:00 AM: implements top-priority approved issues in isolated branches with tests & visual diffs.",
         needs_write=True,
     ),
     AgentScheduleSpec(
-        agent="team_tuner",
+        agent=AgentRole.TEAM_TUNER,
         cron="0 6 * * 0",
         model="gemini-4-neon-high",
         summary="Sun 6:00 AM: reviews human pushbacks & PR comments to tune local .tinyteam/agents/ playbooks (and optional upstream feedback).",
@@ -81,18 +82,18 @@ AGENT_SPECS: Sequence[AgentScheduleSpec] = (
 
 DISPATCHER_CRON: str = "*/5 * * * *"
 
-MODE_SCHEDULE_PRESETS: Dict[str, Dict[str, str]] = {
-    "supervised": {},
-    "auto_iterate": {
-        "pm": "0 9,21 * * *",
-        "triager": "0 */4 * * *",
-        "developer": "30 */3 * * *",
+MODE_SCHEDULE_PRESETS: Dict[AutonomyMode, Dict[str, str]] = {
+    AutonomyMode.SUPERVISED: {},
+    AutonomyMode.AUTO_ITERATE: {
+        AgentRole.PM: "0 9,21 * * *",
+        AgentRole.TRIAGER: "0 */4 * * *",
+        AgentRole.DEVELOPER: "30 */3 * * *",
     },
-    "autonomous": {
-        "pm": "0 9,21 * * *",
-        "triager": "0 */4 * * *",
-        "developer": "30 */3 * * *",
-        "dispatcher": "0 0,2,4,6,8,10,12,14,15-22 * * *",
+    AutonomyMode.AUTONOMOUS: {
+        AgentRole.PM: "0 9,21 * * *",
+        AgentRole.TRIAGER: "0 */4 * * *",
+        AgentRole.DEVELOPER: "30 */3 * * *",
+        DISPATCHER_NAME: "0 0,2,4,6,8,10,12,14,15-22 * * *",
     },
 }
 
@@ -106,7 +107,7 @@ def resolve_agent_cron(spec: AgentScheduleSpec, config: TinyTeamConfig) -> str:
     """
     if spec.agent in config.schedules:
         return config.schedules[spec.agent]
-    preset = MODE_SCHEDULE_PRESETS.get(config.autonomy.mode, {})
+    preset = MODE_SCHEDULE_PRESETS.get(AutonomyMode(config.autonomy.mode), {})
     return preset.get(spec.agent, spec.cron)
 
 
@@ -116,10 +117,10 @@ def resolve_dispatcher_cron(config: TinyTeamConfig) -> str:
     Args:
         config: Loaded :class:`TinyTeamConfig`.
     """
-    if "dispatcher" in config.schedules:
-        return config.schedules["dispatcher"]
-    preset = MODE_SCHEDULE_PRESETS.get(config.autonomy.mode, {})
-    return preset.get("dispatcher", DISPATCHER_CRON)
+    if DISPATCHER_NAME in config.schedules:
+        return config.schedules[DISPATCHER_NAME]
+    preset = MODE_SCHEDULE_PRESETS.get(AutonomyMode(config.autonomy.mode), {})
+    return preset.get(DISPATCHER_NAME, DISPATCHER_CRON)
 
 
 def resolve_role_doc_path(workspace_path: Path, plugin_dir: Path, agent: str) -> Path:
@@ -249,11 +250,11 @@ def build_access_grants(
         "command(gh pr view)",
         "command(python3)",
     ]
-    if spec.agent in ("code_qa", "ux_qa", "pm", "team_tuner"):
+    if spec.agent in (AgentRole.CODE_QA, AgentRole.UX_QA, AgentRole.PM, AgentRole.TEAM_TUNER):
         grants.append("command(gh issue create)")
-    if spec.agent in ("triager", "pm"):
+    if spec.agent in (AgentRole.TRIAGER, AgentRole.PM):
         grants.extend(["command(gh issue comment)", "command(gh pr comment)"])
-    if spec.agent == "triager":
+    if spec.agent == AgentRole.TRIAGER:
         grants.append("command(gh issue edit)")
     if spec.needs_write:
         grants.extend([
@@ -364,7 +365,7 @@ def build_dispatcher_automation_config(
         timezone_iana: IANA timezone for the cron schedule.
         project_id: Optional Antigravity sidebar project UUID for launched conversations.
     """
-    title = build_agent_title(project_slug, "dispatcher")
+    title = build_agent_title(project_slug, DISPATCHER_NAME)
     dispatcher_cron = resolve_dispatcher_cron(config)
     dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
     args: List[str] = [
@@ -457,7 +458,7 @@ def setup_project_automations(
         })
 
     # Always create the 0-token event dispatcher (polls new issues & /<role> slash commands).
-    disp_slug = f"{project_slug}-dispatcher"
+    disp_slug = f"{project_slug}-{DISPATCHER_NAME}"
     disp_dir = sidecars_dir / disp_slug
     disp_dir.mkdir(parents=True, exist_ok=True)
     dispatcher_cron = resolve_dispatcher_cron(config)
@@ -473,7 +474,7 @@ def setup_project_automations(
     (disp_dir / "sidecar.json").write_text(json.dumps(disp_payload, indent=2) + "\n", encoding="utf-8")
     created.append({
         "id": disp_slug,
-        "display_name": build_agent_title(project_slug, "dispatcher"),
+        "display_name": build_agent_title(project_slug, DISPATCHER_NAME),
         "workspace": str(repo_root),
         "cron": f"CRON_TZ={timezone_iana} {dispatcher_cron}",
         "model": "0-token-python",

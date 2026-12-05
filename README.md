@@ -115,7 +115,7 @@ schedules: {}                                    # Optional per-role 5-field cro
 - **Prompt-Injection Safe by Default:** Any issue labeled `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, `scope:backlog`, or authored by an external user **never** auto-triggers `developer` or auto-merges—even in `autonomous` mode.
 - **Production-Only PR Limits:** `security.pr_limit_exclude_globs` excludes tests and snapshot PNGs from `max_pr_files`, while `security.protected_paths` is always enforced against every changed file.
 - **Round-Based Loop Breaker:** Parallel reviews from distinct roles (`pm` + `ux_qa`) count as one round instead of prematurely hitting `max_handoffs_per_thread`.
-- **Ultra-Concise Output (ADHD-Friendly):** Every agent playbook enforces a 1-line TL;DR/Verdict followed by 3–5 short bullets (zero prose walls; verbose logs go inside `<details>`).
+- **Scannable, High-Signal Output:** Every agent playbook enforces a 1-line TL;DR/Verdict followed by 3–5 short bullets (zero prose walls; verbose logs go inside `<details>`).
 - **Explicit Budget Opt-In (`$0/mo` Default):** [`templates/tinyteam.yml`](templates/tinyteam.yml) defaults to `token_budgets.monthly_budget_usd: 0.0` so no cloud REST LLM calls run until you explicitly raise it.
 - **Zero-Dependency Python 3.9+ Core:** Every script in [`scripts/`](scripts/) runs on standard-library Python only—zero `pip install` fragility.
 

@@ -12,28 +12,16 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from tinyteam_config import load_config
+from tinyteam_roles import ROLE_ALIASES, AgentRole
 
 
-ROLE_ALIASES: Dict[str, str] = {
-    "triager": "triager",
-    "developer": "developer",
-    "dev": "developer",
-    "pm": "pm",
-    "code-qa": "code_qa",
-    "code_qa": "code_qa",
-    "ux-qa": "ux_qa",
-    "ux_qa": "ux_qa",
-    "team-tuner": "team_tuner",
-    "team_tuner": "team_tuner",
-}
-
-ROLE_BANNERS: Dict[str, str] = {
-    "triager": "🧭 Triager (`/triager`)",
-    "developer": "🛠️ Developer (`/developer`)",
-    "pm": "📋 PM (`/pm`)",
-    "code_qa": "🔍 Code QA (`/code-qa`)",
-    "ux_qa": "🎨 UX QA (`/ux-qa`)",
-    "team_tuner": "🎛️ Team Tuner (`/team-tuner`)",
+ROLE_BANNERS: Dict[AgentRole, str] = {
+    AgentRole.TRIAGER: "🧭 Triager (`/triager`)",
+    AgentRole.DEVELOPER: "🛠️ Developer (`/developer`)",
+    AgentRole.PM: "📋 PM (`/pm`)",
+    AgentRole.CODE_QA: "🔍 Code QA (`/code-qa`)",
+    AgentRole.UX_QA: "🎨 UX QA (`/ux-qa`)",
+    AgentRole.TEAM_TUNER: "🎛️ Team Tuner (`/team-tuner`)",
 }
 
 # Matches `/role`, `/tt role`, or `/tt-role` outside paths, URLs, backticks, and fenced code.
@@ -154,7 +142,7 @@ def count_trailing_agent_handoffs(comment_bodies: Sequence[str], round_based: bo
     rounds = 0
     active_reviewers: set[str] = set()
     for sender in trailing_senders:
-        if sender == "developer":
+        if sender == AgentRole.DEVELOPER:
             rounds += 1
             active_reviewers.clear()
         elif not active_reviewers or sender in active_reviewers:
@@ -228,12 +216,12 @@ def route_comment_event(
         # issues via an agent handoff; only a direct human comment from repository_owner can dispatch it.
         if (
             require_owner_approval_for_tuner_and_external
-            and agent == "developer"
+            and agent == AgentRole.DEVELOPER
             and (is_sensitive_issue or is_external_issue)
         ):
             if not (is_owner_comment and sender_agent is None):
                 continue
-        if agent == "developer" and "scope:backlog" in issue_labels and not (is_owner_comment and sender_agent is None):
+        if agent == AgentRole.DEVELOPER and "scope:backlog" in issue_labels and not (is_owner_comment and sender_agent is None):
             continue
         targets.append(
             DispatchTarget(

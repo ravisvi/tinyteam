@@ -28,7 +28,7 @@ Keep the repository's GitHub Feature Requests synchronized with the Product Requ
 
 ## Output Contract & Interactive Slash Commands
 - Sign comments with `<!-- tinyteam-agent:pm -->` and ``### 📋 PM (`/pm`)``. Never use `@`-mentions for TinyTeam roles.
-- **Concise Output Style (Mandatory — ADHD-Friendly):**
+- **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **Verdict / TL;DR** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros.
   - Max **3–5 short bullets** (≤ 15 words each). Put longer acceptance criteria in `<details>` if needed.

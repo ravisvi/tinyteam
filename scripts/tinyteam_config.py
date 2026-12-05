@@ -10,15 +10,21 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from tinyteam_roles import AutonomyMode
+
 
 DEFAULT_MAX_FILES: int = 6
 DEFAULT_MAX_NET_LOC: int = 1000
 DEFAULT_MAX_HANDOFFS_PER_THREAD: int = 4
 DEFAULT_MONTHLY_BUDGET_USD: float = 0.0
 DEFAULT_MAX_TOKENS_PER_RUN: int = 120_000
-DEFAULT_AUTONOMY_MODE: str = "supervised"
+DEFAULT_AUTONOMY_MODE: str = AutonomyMode.SUPERVISED
 DEFAULT_MAX_REVIEW_CYCLES: int = 3
-VALID_AUTONOMY_MODES: Tuple[str, ...] = ("supervised", "auto_iterate", "autonomous")
+VALID_AUTONOMY_MODES: Tuple[AutonomyMode, ...] = (
+    AutonomyMode.SUPERVISED,
+    AutonomyMode.AUTO_ITERATE,
+    AutonomyMode.AUTONOMOUS,
+)
 
 
 @dataclass(frozen=True)
@@ -363,7 +369,7 @@ def _parse_autonomy(raw_autonomy: Dict[str, Any]) -> AutonomyConfig:
         raw_autonomy: Parsed ``autonomy:`` mapping from `.tinyteam.yml`.
     """
     mode = str(raw_autonomy.get("mode", DEFAULT_AUTONOMY_MODE)).strip()
-    is_autonomous = mode == "autonomous"
+    is_autonomous = mode == AutonomyMode.AUTONOMOUS
     return AutonomyConfig(
         mode=mode,
         owner_issues_skip_pre_triage=bool(raw_autonomy.get("owner_issues_skip_pre_triage", is_autonomous)),
@@ -503,7 +509,7 @@ def validate_config(config: TinyTeamConfig) -> None:
         raise ValueError("security.max_handoffs_per_thread must be >= 1")
     if config.autonomy.mode not in VALID_AUTONOMY_MODES:
         raise ValueError(f"autonomy.mode must be one of {', '.join(VALID_AUTONOMY_MODES)}")
-    if config.autonomy.mode == "supervised" and config.autonomy.developer_owns_merge:
+    if config.autonomy.mode == AutonomyMode.SUPERVISED and config.autonomy.developer_owns_merge:
         raise ValueError("autonomy.developer_owns_merge cannot be true in supervised mode")
     if config.autonomy.max_review_cycles < 1:
         raise ValueError("autonomy.max_review_cycles must be >= 1")

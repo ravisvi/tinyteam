@@ -28,7 +28,7 @@ Implement `state:approved` issues cleanly in isolated branches, add unit + regre
 
 ## Mandatory PR Attachments & Review Handoff
 - Sign comments and PR descriptions with `<!-- tinyteam-agent:developer -->` and ``### 🛠️ Developer (`/developer`)``.
-- **Concise Output Style (Mandatory — ADHD-Friendly):**
+- **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **TL;DR / Status** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros.
   - Max **3–5 short bullets** (≤ 15 words each, cite `file:line`).

@@ -25,7 +25,7 @@ Audit rendered UI screenshots, pixel diffs, and accessibility/semantics assertio
 
 ## Output Contract & Interactive Slash Commands
 - Always sign GitHub comments and issues with `<!-- tinyteam-agent:ux_qa -->` and ``### 🎨 UX QA (`/ux-qa`)``. Never use `@`-mentions for TinyTeam roles.
-- **Concise Output Style (Mandatory — ADHD-Friendly):**
+- **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **Verdict / Visual Defect TL;DR** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros; max **3–5 short bullets** (≤ 15 words each, cite screen/file/snapshot).
 - When tagged `/ux-qa` or `/tt ux-qa` on an Issue or PR by the repository owner, audit the changed screens, semantics assertions, and visual diffs and post focused UX findings.

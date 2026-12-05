@@ -23,6 +23,7 @@ from run_agent import (
     should_use_two_stage_planning,
 )
 from tinyteam_config import TinyTeamConfig, load_config
+from tinyteam_roles import AgentRole
 from update_metrics_dashboard import load_usage_records
 
 
@@ -230,7 +231,7 @@ def execute_triager_on_issue(
         raise RuntimeError("GEMINI_API_KEY not found in environment or local.properties.")
 
     prompt = build_triage_prompt(issue, owner, config, repo_root)
-    models = resolve_model_pool("triager", config)
+    models = resolve_model_pool(AgentRole.TRIAGER, config)
     result = invoke_with_failover(
         models,
         prompt,
@@ -268,15 +269,15 @@ def execute_triager_on_issue(
     elif verdict == "NEEDS_HUMAN_APPROVAL":
         handoff_line = "\n**Next Step:** Awaiting repository owner approval before handing off to Developer (apply `state:approved` or comment `/developer` to proceed).\n"
     comment = (
-        format_agent_signature("triager")
+        format_agent_signature(AgentRole.TRIAGER)
         + f"\n**Verdict:** `{verdict}` · **Priority:** `{add_labels[1]}` · **Size:** `{add_labels[2]}` · **Scope:** `{add_labels[3]}`\n"
         f"- **Owner-Raised Priority Boost:** `{'Yes' if author.lower() == owner.lower() else 'No'}`\n\n"
         f"**Rationale:** {verdict_obj.get('rationale', '')}\n\n"
         f"**Implementation Notes:**\n{hints}\n"
         + handoff_line
-        + format_telemetry_footer("triager", result)
+        + format_telemetry_footer(AgentRole.TRIAGER, result)
     )
-    append_usage_record(usage_path, "triager", result, verdict.lower(), ref=f"#{issue['number']}")
+    append_usage_record(usage_path, AgentRole.TRIAGER, result, verdict.lower(), ref=f"#{issue['number']}")
 
     if not dry_run:
         subprocess.check_call(
@@ -307,7 +308,7 @@ def print_status(repo: str, config: TinyTeamConfig, usage_path: Path) -> None:
     human_gate = [i for i in issues if "state:needs-human-approval" in _extract_labels(i)]
 
     usage = load_usage_records(usage_path)
-    budget = check_monthly_budget("code_qa", config, usage)
+    budget = check_monthly_budget(AgentRole.CODE_QA, config, usage)
     print(f"TinyTeam Status — {config.project_name} ({repo})")
     print(f"Budget: {budget.reason}")
     print(f"Needs Triage ({len(triage_queue)}): {[i['number'] for i in triage_queue]}")
@@ -332,7 +333,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_status.add_argument("--repo-root", default=".")
 
     p_run = sub.add_parser("run", help="Run a TinyTeam agent on demand.")
-    p_run.add_argument("agent", choices=["triager", "status", "all"])
+    p_run.add_argument("agent", choices=[AgentRole.TRIAGER.value, "status", "all"])
     p_run.add_argument("--repo-root", default=".")
     p_run.add_argument("--issue", type=int, default=0, help="Specific issue number to triage.")
     p_run.add_argument("--dry-run", action="store_true", help="Print actions without mutating GitHub.")
@@ -362,7 +363,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     owner = repo.split("/", 1)[0]
-    if args.agent in ("triager", "all"):
+    if args.agent in (AgentRole.TRIAGER, "all"):
         if args.issue > 0:
             target_issues = [_gh_json(["issue", "view", str(args.issue), "--json", "number,title,body,labels,author"], repo)]
         else:

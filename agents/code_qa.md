@@ -26,7 +26,7 @@ Audit recent commits and rotating slices of production code to catch high-confid
 
 ## Output Contract & Interactive Slash Commands
 - Always sign GitHub comments and issues with `<!-- tinyteam-agent:code_qa -->` and ``### 🔍 Code QA (`/code-qa`)``. Never use `@`-mentions for TinyTeam roles.
-- **Concise Output Style (Mandatory — ADHD-Friendly):**
+- **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **Severity + Bug TL;DR** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros; max **3–5 short bullets** (≤ 15 words each, exact `file:line`).
   - Put stack traces or repro code in collapsed `<details>` if long.

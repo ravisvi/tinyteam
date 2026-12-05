@@ -175,6 +175,19 @@ class TinyTeamConfigTest(unittest.TestCase):
         self.assertTrue(protected.requires_human_approval)
         self.assertEqual(protected.protected_hits, ("app/src/main/AndroidManifest.xml",))
 
+    def test_agent_role_and_autonomy_mode_str_enum_behavior(self) -> None:
+        """Shared AgentRole and AutonomyMode enums serialize cleanly as strings across Python 3.9+."""
+        import json
+        from tinyteam_roles import AgentRole, AutonomyMode, normalize_role
+
+        self.assertEqual(AgentRole.PM, "pm")
+        self.assertEqual(str(AgentRole.DEVELOPER), "developer")
+        self.assertEqual(f"{AgentRole.CODE_QA}", "code_qa")
+        self.assertEqual(json.dumps({"role": AgentRole.TRIAGER, "mode": AutonomyMode.AUTONOMOUS}), '{"role": "triager", "mode": "autonomous"}')
+        self.assertEqual(normalize_role("dev"), AgentRole.DEVELOPER)
+        self.assertEqual(normalize_role("code-qa"), AgentRole.CODE_QA)
+        self.assertIsNone(normalize_role("unknown"))
+
 
 if __name__ == "__main__":
     unittest.main()
