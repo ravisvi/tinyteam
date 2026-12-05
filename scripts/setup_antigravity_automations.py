@@ -40,60 +40,76 @@ class AgentScheduleSpec:
     needs_write: bool = False
 
 
+MODEL_GEMINI_4_HYDROGEN_HIGH: str = "gemini-4-hydrogen-high"
+MODEL_GEMINI_4_NEON_HIGH: str = "gemini-4-neon-high"
+MODEL_GEMINI_4_CARBON_HIGH: str = "gemini-4-carbon-high"
+
+CRON_MON_WED_FRI_1AM: str = "0 1 * * 1,3,5"
+CRON_TUE_THU_2AM: str = "0 2 * * 2,4"
+CRON_SUNDAY_3AM: str = "0 3 * * 0"
+CRON_DAILY_4AM: str = "0 4 * * *"
+CRON_DAILY_5AM: str = "0 5 * * *"
+CRON_SUNDAY_6AM: str = "0 6 * * 0"
+CRON_EVERY_5_MINUTES: str = "*/5 * * * *"
+CRON_TWICE_DAILY_9AM_9PM: str = "0 9,21 * * *"
+CRON_EVERY_4_HOURS: str = "0 */4 * * *"
+CRON_EVERY_3_HOURS_AT_30: str = "30 */3 * * *"
+CRON_HOURLY_3PM_TO_10PM_ELSE_EVERY_2_HOURS: str = "0 0,2,4,6,8,10,12,14,15-22 * * *"
+
 AGENT_SPECS: Sequence[AgentScheduleSpec] = (
     AgentScheduleSpec(
         agent=AgentRole.CODE_QA,
-        cron="0 1 * * 1,3,5",
-        model="gemini-4-hydrogen-high",
+        cron=CRON_MON_WED_FRI_1AM,
+        model=MODEL_GEMINI_4_HYDROGEN_HIGH,
         summary="Mon/Wed/Fri 1:00 AM: audits recent commits and source slices for bugs and files GitHub issues.",
     ),
     AgentScheduleSpec(
         agent=AgentRole.UX_QA,
-        cron="0 2 * * 2,4",
-        model="gemini-4-hydrogen-high",
+        cron=CRON_TUE_THU_2AM,
+        model=MODEL_GEMINI_4_HYDROGEN_HIGH,
         summary="Tue/Thu 2:00 AM: runs UI tests & visual diffs to catch layout, accessibility, and visual defects.",
     ),
     AgentScheduleSpec(
         agent=AgentRole.PM,
-        cron="0 3 * * 0",
-        model="gemini-4-neon-high",
+        cron=CRON_SUNDAY_3AM,
+        model=MODEL_GEMINI_4_NEON_HIGH,
         summary="Sun 3:00 AM: syncs PRD roadmap items and surfaces high-utility feature requests with low noise.",
     ),
     AgentScheduleSpec(
         agent=AgentRole.TRIAGER,
-        cron="0 4 * * *",
-        model="gemini-4-carbon-high",
+        cron=CRON_DAILY_4AM,
+        model=MODEL_GEMINI_4_CARBON_HIGH,
         summary="Daily 4:00 AM: verifies queued and owner-raised issues, assigns P0/P1/P2 priorities, and gates scope.",
     ),
     AgentScheduleSpec(
         agent=AgentRole.DEVELOPER,
-        cron="0 5 * * *",
-        model="gemini-4-hydrogen-high",
+        cron=CRON_DAILY_5AM,
+        model=MODEL_GEMINI_4_HYDROGEN_HIGH,
         summary="Daily 5:00 AM: implements top-priority approved issues in isolated branches with tests & visual diffs.",
         needs_write=True,
     ),
     AgentScheduleSpec(
         agent=AgentRole.TEAM_TUNER,
-        cron="0 6 * * 0",
-        model="gemini-4-neon-high",
+        cron=CRON_SUNDAY_6AM,
+        model=MODEL_GEMINI_4_NEON_HIGH,
         summary="Sun 6:00 AM: reviews human pushbacks & PR comments to tune local .tinyteam/agents/ playbooks (and optional upstream feedback).",
     ),
 )
 
-DISPATCHER_CRON: str = "*/5 * * * *"
+DISPATCHER_CRON: str = CRON_EVERY_5_MINUTES
 
 MODE_SCHEDULE_PRESETS: Dict[AutonomyMode, Dict[str, str]] = {
     AutonomyMode.SUPERVISED: {},
     AutonomyMode.AUTO_ITERATE: {
-        AgentRole.PM: "0 9,21 * * *",
-        AgentRole.TRIAGER: "0 */4 * * *",
-        AgentRole.DEVELOPER: "30 */3 * * *",
+        AgentRole.PM: CRON_TWICE_DAILY_9AM_9PM,
+        AgentRole.TRIAGER: CRON_EVERY_4_HOURS,
+        AgentRole.DEVELOPER: CRON_EVERY_3_HOURS_AT_30,
     },
     AutonomyMode.AUTONOMOUS: {
-        AgentRole.PM: "0 9,21 * * *",
-        AgentRole.TRIAGER: "0 */4 * * *",
-        AgentRole.DEVELOPER: "30 */3 * * *",
-        DISPATCHER_NAME: "0 0,2,4,6,8,10,12,14,15-22 * * *",
+        AgentRole.PM: CRON_TWICE_DAILY_9AM_9PM,
+        AgentRole.TRIAGER: CRON_EVERY_4_HOURS,
+        AgentRole.DEVELOPER: CRON_EVERY_3_HOURS_AT_30,
+        DISPATCHER_NAME: CRON_HOURLY_3PM_TO_10PM_ELSE_EVERY_2_HOURS,
     },
 }
 

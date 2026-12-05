@@ -25,6 +25,7 @@ from route_comment_event import (
 from setup_antigravity_automations import (
     AGENT_SPECS,
     DEFAULT_PLUGIN_DIR,
+    MODEL_GEMINI_4_CARBON_HIGH,
     build_agent_workspace_path,
     ensure_agent_worktree,
     normalize_project_slug,
@@ -445,7 +446,7 @@ def launch_antigravity_conversation(
         instruction=target.instruction,
     )
     spec_map = {s.agent: s for s in AGENT_SPECS}
-    model = spec_map[target.agent].model if target.agent in spec_map else "gemini-4-carbon-high"
+    model = spec_map[target.agent].model if target.agent in spec_map else MODEL_GEMINI_4_CARBON_HIGH
     role_doc = resolve_role_doc_path(workspace, plugin_dir, target.agent)
     prompt = build_agent_launch_prompt(target, config, workspace, role_doc, title)
     tags = ["tinyteam", target.agent]

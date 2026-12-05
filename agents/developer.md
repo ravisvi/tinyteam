@@ -19,7 +19,8 @@ Implement `state:approved` issues cleanly in isolated branches, add unit + regre
 1. **Stage 1 — Plan (`size:M`, `size:L`, or `type:feature-request`):** Use the `planner` model to draft a concise file-by-file change & test plan and check `.tinyteam.yml` `security:` thresholds *before* editing code. *(Skipped on `size:S` bug/UX fixes to save tokens.)*
 2. **Stage 2 — Code, Test & Diff:** Use the `coder` model to implement the fix, add regression/UI tests, run build + tests + `scripts/visual_diff.py` + `scripts/summarize_test_report.py`, and open a PR (`Closes #<N>`).
 
-## Security, Oversized PR & Team-Tuning Guardrails
+## Security, Oversized PR & Code Style Guardrails
+- **Code Style & Readability (All Repos):** Prefer shared typed enums (e.g., `StrEnum`/sealed types/enums) over raw string matching for roles, states, and modes; extract opaque literals (cron schedules, regexes, magic numbers/thresholds) into self-documenting static constants; keep all docs and comments professional and inclusive.
 - **Owner-Gated Issues:** Never auto-run on `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or external-author issues without explicit repository-owner approval (`state:approved` applied by owner or direct owner `/developer` comment). Once owner-approved, `type:team-tuning` issues are implemented by updating `.tinyteam/agents/<role>.md` in a reviewable PR.
 - **Oversized Change Guardrail:** If production changes (excluding `security.pr_limit_exclude_globs` such as tests and golden PNGs) touch **> `security.max_pr_files`**, **> `security.max_pr_net_loc`**, any `security.protected_paths` entry, or `scope:backlog`:
   - Open the PR as a **Draft PR**.
