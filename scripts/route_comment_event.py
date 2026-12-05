@@ -130,19 +130,39 @@ def extract_mentioned_agents(body: str) -> List[str]:
     return found
 
 
-def count_trailing_agent_handoffs(comment_bodies: Sequence[str]) -> int:
-    """Count consecutive TinyTeam-authored comments since the last human comment in a thread.
+def count_trailing_agent_handoffs(comment_bodies: Sequence[str], round_based: bool = True) -> int:
+    """Count trailing TinyTeam handoff rounds since the last human comment in a thread.
+
+    When ``round_based`` is True (default), consecutive reviews by distinct non-developer roles
+    (e.g., parallel ``pm`` + ``ux_qa`` reviews) count as one round instead of burning multiple
+    handoffs, while repeated messages from the same role or ``developer`` turns start a new round.
 
     Args:
         comment_bodies: Chronological sequence of comment bodies in the issue/PR thread.
+        round_based: When True, collapse parallel distinct reviewer replies into one round.
     """
-    streak = 0
+    trailing_senders: List[str] = []
     for body in reversed(comment_bodies):
-        if detect_sender_agent(body) is not None:
-            streak += 1
+        sender = detect_sender_agent(body)
+        if sender is not None:
+            trailing_senders.append(sender)
         else:
             break
-    return streak
+    if not round_based:
+        return len(trailing_senders)
+    trailing_senders.reverse()
+    rounds = 0
+    active_reviewers: set[str] = set()
+    for sender in trailing_senders:
+        if sender == "developer":
+            rounds += 1
+            active_reviewers.clear()
+        elif not active_reviewers or sender in active_reviewers:
+            rounds += 1
+            active_reviewers = {sender}
+        else:
+            active_reviewers.add(sender)
+    return rounds
 
 
 def route_comment_event(

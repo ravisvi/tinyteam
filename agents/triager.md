@@ -39,4 +39,9 @@ Always begin GitHub comments with:
 <!-- tinyteam-agent:triager -->
 ### 🧭 Triager (`/triager`)
 ```
-Post a concise verdict comment (`Verdict: APPROVE | PUSHBACK | NEEDS_HUMAN_APPROVAL`, priority, evidence, size estimate, rationale, and `/developer` handoff when safe to approve) and transition the `state:*`, `priority:*`, and `size:*` labels. Never edit source code and never use `@`-mentions for TinyTeam roles.
+- **Concise Output Style (Mandatory — ADHD-Friendly):**
+  - Line 1 = **`Verdict: APPROVE | PUSHBACK | NEEDS_HUMAN_APPROVAL`** + priority/size/scope.
+  - **Bullets only** — zero prose paragraphs, zero filler intros/outros.
+  - Max **3–5 short bullets** (≤ 15 words each, cite `file:line`), plus `/developer` handoff when safe to approve.
+  - Put verbose evidence inside `<details>` only if needed.
+- Transition `state:*`, `priority:*`, and `size:*` labels. Never edit source code and never use `@`-mentions for TinyTeam roles.

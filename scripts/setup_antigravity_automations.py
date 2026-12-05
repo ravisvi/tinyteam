@@ -81,6 +81,46 @@ AGENT_SPECS: Sequence[AgentScheduleSpec] = (
 
 DISPATCHER_CRON: str = "*/5 * * * *"
 
+MODE_SCHEDULE_PRESETS: Dict[str, Dict[str, str]] = {
+    "supervised": {},
+    "auto_iterate": {
+        "pm": "0 9,21 * * *",
+        "triager": "0 */4 * * *",
+        "developer": "30 */3 * * *",
+    },
+    "autonomous": {
+        "pm": "0 9,21 * * *",
+        "triager": "0 */4 * * *",
+        "developer": "30 */3 * * *",
+        "dispatcher": "0 0,2,4,6,8,10,12,14,15-22 * * *",
+    },
+}
+
+
+def resolve_agent_cron(spec: AgentScheduleSpec, config: TinyTeamConfig) -> str:
+    """Resolve the effective 5-field cron for ``spec.agent`` from config overrides or mode presets.
+
+    Args:
+        spec: Default :class:`AgentScheduleSpec` for the role.
+        config: Loaded :class:`TinyTeamConfig`.
+    """
+    if spec.agent in config.schedules:
+        return config.schedules[spec.agent]
+    preset = MODE_SCHEDULE_PRESETS.get(config.autonomy.mode, {})
+    return preset.get(spec.agent, spec.cron)
+
+
+def resolve_dispatcher_cron(config: TinyTeamConfig) -> str:
+    """Resolve the effective 5-field cron for ``dispatcher`` from config overrides or mode presets.
+
+    Args:
+        config: Loaded :class:`TinyTeamConfig`.
+    """
+    if "dispatcher" in config.schedules:
+        return config.schedules["dispatcher"]
+    preset = MODE_SCHEDULE_PRESETS.get(config.autonomy.mode, {})
+    return preset.get("dispatcher", DISPATCHER_CRON)
+
 
 def resolve_role_doc_path(workspace_path: Path, plugin_dir: Path, agent: str) -> Path:
     """Resolve a project-local ``.tinyteam/agents/<agent>.md`` override before falling back to plugin defaults.
@@ -259,11 +299,12 @@ def build_automation_config(
         project_id: Optional Antigravity sidebar project UUID so conversations appear in the same sidebar.
     """
     title = build_agent_title(project_slug, spec.agent)
+    effective_cron = resolve_agent_cron(spec, config)
     dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
     grants = build_access_grants(spec, workspace_path, plugin_dir, config)
     if project_id:
         args: List[str] = [
-            f"CRON_TZ={timezone_iana} {spec.cron}",
+            f"CRON_TZ={timezone_iana} {effective_cron}",
             "python3",
             str(dispatcher_script),
             "--repo-root",
@@ -282,7 +323,7 @@ def build_automation_config(
     else:
         prompt = build_agent_prompt(spec, project_slug, config, workspace_path, plugin_dir)
         args = [
-            f"CRON_TZ={timezone_iana} {spec.cron}",
+            f"CRON_TZ={timezone_iana} {effective_cron}",
             "agentapi",
             "new-conversation",
             f"--model={spec.model}",
@@ -312,7 +353,7 @@ def build_dispatcher_automation_config(
     timezone_iana: str,
     project_id: str = "",
 ) -> Dict[str, object]:
-    """Generate the 5-minute 0-token GitHub event dispatcher automation for ``project_slug``.
+    """Generate the 0-token GitHub event dispatcher automation for ``project_slug``.
 
     Args:
         project_slug: Normalized lowercase project slug.
@@ -324,9 +365,10 @@ def build_dispatcher_automation_config(
         project_id: Optional Antigravity sidebar project UUID for launched conversations.
     """
     title = build_agent_title(project_slug, "dispatcher")
+    dispatcher_cron = resolve_dispatcher_cron(config)
     dispatcher_script = plugin_dir / "scripts" / "dispatch_events.py"
     args: List[str] = [
-        f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
+        f"CRON_TZ={timezone_iana} {dispatcher_cron}",
         "python3",
         str(dispatcher_script),
         "--repo-root",
@@ -345,7 +387,7 @@ def build_dispatcher_automation_config(
         "restart_policy": "always",
         "display_name": title,
         "description": (
-            f"{title} ({timezone_iana}) — Every 5 min 0-token GitHub poller launching "
+            f"{title} ({timezone_iana}) — 0-token GitHub poller launching "
             f"descriptive `<agent>: <issue/PR title>` conversations for new issues and /<role> slash commands."
         ),
         "agent_permissions": {
@@ -392,6 +434,7 @@ def setup_project_automations(
         slug = f"{project_slug}-{spec.agent.replace('_', '-')}"
         target_dir = sidecars_dir / slug
         target_dir.mkdir(parents=True, exist_ok=True)
+        effective_cron = resolve_agent_cron(spec, config)
         payload = build_automation_config(
             spec=spec,
             project_slug=project_slug,
@@ -408,15 +451,16 @@ def setup_project_automations(
             "id": slug,
             "display_name": build_agent_title(project_slug, spec.agent),
             "workspace": str(workspace_path),
-            "cron": f"CRON_TZ={timezone_iana} {spec.cron}",
+            "cron": f"CRON_TZ={timezone_iana} {effective_cron}",
             "model": spec.model,
             "project_id": project_id,
         })
 
-    # Always create the 5-minute 0-token event dispatcher (polls new issues & /<role> slash commands).
+    # Always create the 0-token event dispatcher (polls new issues & /<role> slash commands).
     disp_slug = f"{project_slug}-dispatcher"
     disp_dir = sidecars_dir / disp_slug
     disp_dir.mkdir(parents=True, exist_ok=True)
+    dispatcher_cron = resolve_dispatcher_cron(config)
     disp_payload = build_dispatcher_automation_config(
         project_slug=project_slug,
         config=config,
@@ -431,7 +475,7 @@ def setup_project_automations(
         "id": disp_slug,
         "display_name": build_agent_title(project_slug, "dispatcher"),
         "workspace": str(repo_root),
-        "cron": f"CRON_TZ={timezone_iana} {DISPATCHER_CRON}",
+        "cron": f"CRON_TZ={timezone_iana} {dispatcher_cron}",
         "model": "0-token-python",
         "project_id": project_id,
     })

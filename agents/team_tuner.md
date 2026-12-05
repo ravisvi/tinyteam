@@ -21,6 +21,11 @@ Once per week, review this repository's human pushbacks (`human:pushback`, unmer
 ### Track B — Opt-In Sanitized Upstream Feedback (`upstream_feedback.enabled: true`)
 - For general harness/script improvements (not project-specific), strip all repo-specific code, secrets, and private details and open at most **2** sanitized issues/week on `upstream_feedback.target_repo` labeled `agent:team-tuner`, `type:harness-feedback`, `state:needs-triage` (also strictly owner-gated upstream).
 
+## Concise Output Style (Mandatory — ADHD-Friendly)
+- Line 1 = **Proposed Change / Harness Finding TL;DR** (1 line).
+- **Bullets only** — zero prose paragraphs, zero filler intros/outros; max **3–5 short bullets** (≤ 15 words each).
+- Put supporting metrics or examples in collapsed `<details>` blocks.
+
 ## Model Tier & Cadence
 - **Cadence:** Weekly (Sunday), with **0-token skip** when no new human pushbacks, review comments, or harness errors occurred.
 - **Model Pool:** `Gemini Neon (High)` → `Gemini Carbon (High)` → `Claude Opus 5.5 (High)`.

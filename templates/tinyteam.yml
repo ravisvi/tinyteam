@@ -19,18 +19,49 @@ scopes:
   active_label: scope:current
   backlog_label: scope:backlog
 
+autonomy:
+  # supervised (default) | auto_iterate | autonomous
+  mode: supervised
+  owner_issues_skip_pre_triage: false
+  developer_owns_merge: false
+  continue_queue_after_merge: false
+  max_review_cycles: 3
+
+pr_review:
+  # Skip pm/ux_qa automatically on non-user-facing or non-UI PRs.
+  pm_on_user_facing: true
+  pm_paths:
+    - "**/ui/**"
+    - "**/res/**"
+    - docs/PRD.md
+  ux_qa_paths:
+    - "**/ui/**"
+    - "**/res/**"
+    - "**/snapshots/**"
+  code_qa_on_pr_paths: []
+  require_staff_lgtm_before_merge: true
+
 security:
   max_handoffs_per_thread: 4
   owner_only_comment_triggers: true
   require_owner_approval_for_tuner_and_external: true
   max_pr_files: 6
   max_pr_net_loc: 1000
+  pr_limit_exclude_globs:
+    - "**/test/**"
+    - "**/tests/**"
+    - "**/snapshots/**"
+    - "**/*.png"
   protected_paths: []
+
+# Optional per-role 5-field cron overrides (defaults follow autonomy.mode).
+schedules: {}
 
 models:
   scanner: gemini-4-hydrogen
   planner: gemini-4-neon
   triager: gemini-4-carbon
+  staff: gemini-4-carbon
   coder: gemini-4-hydrogen
   team_tuner: gemini-4-neon
   failover_chain:

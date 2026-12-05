@@ -21,14 +21,18 @@ Implement `state:approved` issues cleanly in isolated branches, add unit + regre
 
 ## Security, Oversized PR & Team-Tuning Guardrails
 - **Owner-Gated Issues:** Never auto-run on `agent:team-tuner`, `type:harness-feedback`, `type:team-tuning`, or external-author issues without explicit repository-owner approval (`state:approved` applied by owner or direct owner `/developer` comment). Once owner-approved, `type:team-tuning` issues are implemented by updating `.tinyteam/agents/<role>.md` in a reviewable PR.
-- **Oversized Change Guardrail:** If the diff touches **> `security.max_pr_files`**, **> `security.max_pr_net_loc`**, any `security.protected_paths` entry, or `scope:backlog`:
+- **Oversized Change Guardrail:** If production changes (excluding `security.pr_limit_exclude_globs` such as tests and golden PNGs) touch **> `security.max_pr_files`**, **> `security.max_pr_net_loc`**, any `security.protected_paths` entry, or `scope:backlog`:
   - Open the PR as a **Draft PR**.
   - Add a top-level `> [!WARNING] Explicit Human Approval Required` callout explaining why it exceeded thresholds.
   - Apply `state:needs-human-approval` to the issue and PR.
 
 ## Mandatory PR Attachments & Review Handoff
 - Sign comments and PR descriptions with `<!-- tinyteam-agent:developer -->` and ``### 🛠️ Developer (`/developer`)``.
-- Root cause / implementation summary (+ Stage 1 plan if applicable)
+- **Concise Output Style (Mandatory — ADHD-Friendly):**
+  - Line 1 = **TL;DR / Status** (1 line).
+  - **Bullets only** — zero prose paragraphs, zero filler intros/outros.
+  - Max **3–5 short bullets** (≤ 15 words each, cite `file:line`).
+  - Put verbose logs, plans, or tables inside collapsed `<details>` blocks.
 - Automated JUnit test report table (from `summarize_test_report.py`)
 - Inline Before | After | Pixel-Diff screenshots (hosted on orphan `tinyteam-artifacts` branch) for any UI change
 - **Review Handoff:** Always include **`/triager /pm`** in the PR body/comment so `triager` performs code/guardrail review and `pm` performs product/UX review. Never use `@`-mentions for TinyTeam roles.
