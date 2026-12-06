@@ -141,6 +141,15 @@ class MergeableState(_StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class CompareStatus(_StrEnum):
+    """GitHub Compare API commit-range relationship values."""
+
+    AHEAD = "ahead"
+    IDENTICAL = "identical"
+    BEHIND = "behind"
+    DIVERGED = "diverged"
+
+
 class WatermarkKey(_StrEnum):
     """Stateless sweep watermark keys persisted on ``tinyteam:dashboard`` and local state."""
 
