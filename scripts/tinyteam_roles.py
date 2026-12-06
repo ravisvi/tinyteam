@@ -93,6 +93,7 @@ class IssueState(_StrEnum):
 
     OPEN = "OPEN"
     CLOSED = "CLOSED"
+    MERGED = "MERGED"
 
 
 class IssueStateReason(_StrEnum):
