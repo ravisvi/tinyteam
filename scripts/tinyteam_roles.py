@@ -67,6 +67,7 @@ class TriggerSource(_StrEnum):
     """Canonical event triggers that wake a TinyTeam agent."""
 
     ISSUE_OPENED = "issue_opened"
+    ISSUE_APPROVED = "issue_approved"
     COMMENT_MENTION = "comment_mention"
     HANDOFF = "handoff"
     DIRECT_LAUNCH = "direct_launch"

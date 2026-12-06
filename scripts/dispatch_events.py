@@ -32,14 +32,18 @@ from setup_antigravity_automations import (
     resolve_role_doc_path,
 )
 from pr_state_machine import (
+    DEFAULT_TRUSTED_BOT_ACTORS,
     MAX_CHAINED_STEPS_PER_TRIGGER,
     evaluate_pr_state_machine,
+    is_trusted_agent_actor,
     select_stage1_pr_reviewers,
 )
 from tinyteam_cli import detect_repo_slug, needs_owner_or_queue_triage
 from tinyteam_config import SecurityConfig, TinyTeamConfig, load_config
 from tinyteam_roles import (
+    AgentLabel,
     AgentRole,
+    IssueState,
     IssueStateLabel,
     SENSITIVE_ISSUE_LABELS,
     ScopeLabel,
@@ -62,6 +66,13 @@ MAX_TITLE_LENGTH: int = 72
 DEFAULT_WORKTREE_ROOT: Path = Path.home() / "Desktop" / "Projects" / ".tinyteam-worktrees"
 
 AGENT_PR_HANDOFF_TRIGGERS: Tuple[TriggerSource, ...] = (TriggerSource.HANDOFF,)
+
+NON_SENSITIVE_AUTHOR_LABELS: Tuple[str, ...] = (
+    AgentLabel.CODE_QA,
+    AgentLabel.UX_QA,
+    AgentLabel.PM,
+    AgentLabel.DEVELOPER,
+)
 
 DEVELOPER_QUEUE_BLOCK_LABELS: Tuple[str, ...] = (
     ScopeLabel.BACKLOG,
@@ -269,6 +280,40 @@ def _with_head_sha(target: DispatchTarget, head_sha: str) -> DispatchTarget:
     )
 
 
+def _is_buildable_approved_issue(item: Dict[str, Any]) -> bool:
+    """Return True when ``item`` is an open approved issue not blocked by queue/security labels.
+
+    Args:
+        item: GitHub issue or pull request dictionary.
+    """
+    if item.get("isPullRequest"):
+        return False
+    labels = {lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])}
+    return IssueStateLabel.APPROVED in labels and not any(lbl in DEVELOPER_QUEUE_BLOCK_LABELS for lbl in labels)
+
+
+def _is_safe_approved_queue_issue(
+    item: Dict[str, Any],
+    repo_owner: str,
+    trusted_bot_actors: Sequence[str] = DEFAULT_TRUSTED_BOT_ACTORS,
+) -> bool:
+    """Return True when an approved issue is safe from external prompt injection to wake ``developer``.
+
+    Args:
+        item: Open GitHub issue dictionary.
+        repo_owner: Repository owner GitHub login.
+        trusted_bot_actors: Authorized TinyTeam bot logins permitted to file QA/PM issues.
+    """
+    if not _is_buildable_approved_issue(item):
+        return False
+    labels = {lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])}
+    author_lc = str(item.get("author", {}).get("login", "")).strip().lower()
+    if author_lc and author_lc == repo_owner.strip().lower():
+        return True
+    trusted_bots = {b.lower() for b in trusted_bot_actors}
+    return author_lc in trusted_bots and any(lbl in NON_SENSITIVE_AUTHOR_LABELS for lbl in labels)
+
+
 def _collect_issue_open_dispatches(
     item: Dict[str, Any],
     labels: Sequence[str],
@@ -302,6 +347,22 @@ def _collect_issue_open_dispatches(
                 trigger=TriggerSource.OWNER_FAST_TRACK,
                 actor=issue_author,
                 instruction=f"Implement owner fast-tracked issue #{number}: {title}",
+                issue_title=title,
+            ),
+        )]
+    if _is_safe_approved_queue_issue(item, repo_owner):
+        approved_key = f"issue-approved:{number}"
+        if approved_key in processed_ids:
+            return []
+        return [(
+            approved_key,
+            DispatchTarget(
+                agent=AgentRole.DEVELOPER,
+                issue_number=number,
+                is_pull_request=False,
+                trigger=TriggerSource.ISSUE_APPROVED,
+                actor=issue_author,
+                instruction=f"Implement approved issue #{number}: {title}",
                 issue_title=title,
             ),
         )]
@@ -373,6 +434,27 @@ def _collect_pr_body_dispatches(
     return results
 
 
+def _latest_agent_reply_indices(
+    comments: Sequence[Dict[str, Any]],
+    repo_owner: str,
+) -> Dict[AgentRole, int]:
+    """Map each trusted :class:`AgentRole` to the newest comment index it authored.
+
+    Args:
+        comments: Chronological GitHub comment dictionaries on an issue or PR.
+        repo_owner: Repository owner GitHub login (only owner/bot comments count as authentic).
+    """
+    latest: Dict[AgentRole, int] = {}
+    for idx, comment in enumerate(comments):
+        author = str(comment.get("author", {}).get("login", ""))
+        if not is_trusted_agent_actor(author, repo_owner):
+            continue
+        sender = detect_sender_agent(str(comment.get("body", "")))
+        if sender is not None:
+            latest[sender] = idx
+    return latest
+
+
 def _collect_comment_dispatches(
     item: Dict[str, Any],
     labels: Sequence[str],
@@ -380,6 +462,7 @@ def _collect_comment_dispatches(
     processed_ids: Set[str],
     sec: SecurityConfig,
     pr_dedup: Dict[str, str],
+    latest_reply_idx: Optional[Dict[AgentRole, int]] = None,
 ) -> List[Tuple[str, DispatchTarget]]:
     """Collect deduplicated ``/<role>`` slash-command dispatches from issue or PR comments.
 
@@ -390,15 +473,18 @@ def _collect_comment_dispatches(
         processed_ids: Already-handled event keys.
         sec: Consolidated :class:`SecurityConfig`.
         pr_dedup: Cross-poll ``<agent>:<pr> -> head_sha`` dedup map.
+        latest_reply_idx: Optional precomputed trusted-agent reply index map.
     """
     number = int(item["number"])
     title = str(item.get("title", ""))
     is_pr = bool(item.get("isPullRequest", False))
     head_sha = str(item.get("headRefOid", "")).strip() if is_pr else ""
     issue_author = str(item.get("author", {}).get("login", ""))
+    comments = item.get("comments", [])
+    reply_map = latest_reply_idx if latest_reply_idx is not None else _latest_agent_reply_indices(comments, repo_owner)
     seen_bodies: List[str] = []
     results: List[Tuple[str, DispatchTarget]] = []
-    for comment in item.get("comments", []):
+    for idx, comment in enumerate(comments):
         comment_id = str(comment.get("id") or comment.get("url") or hash(comment.get("body", "")))
         comment_author = str(comment.get("author", {}).get("login", ""))
         comment_body = str(comment.get("body", ""))
@@ -420,7 +506,8 @@ def _collect_comment_dispatches(
         for target in comment_targets:
             bound = _with_head_sha(target, head_sha)
             key = f"comment:{comment_id}:{bound.agent}"
-            if key not in processed_ids and not _is_duplicate_pr_handoff(bound, head_sha, pr_dedup):
+            already_answered = reply_map.get(bound.agent, -1) > idx
+            if not already_answered and key not in processed_ids and not _is_duplicate_pr_handoff(bound, head_sha, pr_dedup):
                 results.append((key, bound))
     return results
 
@@ -450,12 +537,8 @@ def collect_pending_dispatches(
         is_pr = bool(item.get("isPullRequest", False))
         head_sha = str(item.get("headRefOid", "")).strip() if is_pr else ""
         labels = [lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])]
-        replied_agents = {
-            agent
-            for c in item.get("comments", [])
-            for agent in (detect_sender_agent(str(c.get("body", ""))),)
-            if agent is not None
-        }
+        latest_reply_idx = _latest_agent_reply_indices(item.get("comments", []), repo_owner)
+        replied_agents = set(latest_reply_idx.keys())
         if not is_pr:
             raw_dispatches.extend(_collect_issue_open_dispatches(item, labels, repo_owner, processed_ids, config))
         else:
@@ -466,7 +549,9 @@ def collect_pending_dispatches(
             raw_dispatches.extend(
                 _collect_pr_body_dispatches(item, labels, repo_owner, processed_ids, sec, pr_dedup, replied_agents)
             )
-        raw_dispatches.extend(_collect_comment_dispatches(item, labels, repo_owner, processed_ids, sec, pr_dedup))
+        raw_dispatches.extend(
+            _collect_comment_dispatches(item, labels, repo_owner, processed_ids, sec, pr_dedup, latest_reply_idx)
+        )
     return _coalesce_dispatches(raw_dispatches)
 
 
@@ -488,24 +573,31 @@ def _should_triage_new_issue(item: Dict[str, Any], labels: Sequence[str], repo_o
     )
 
 
-def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
-    """Fetch open issues and PRs with comments, reviews, CI checks, and changed files via ``gh`` (0 tokens).
+def _fetch_threads_by_state(
+    repo: str,
+    state: IssueState,
+    issue_limit: int,
+    pr_limit: int,
+    issue_fields: str,
+    pr_fields: str,
+) -> List[Dict[str, Any]]:
+    """Fetch GitHub issues and PRs for a given lifecycle ``state`` via ``gh`` (0 tokens).
 
     Args:
         repo: GitHub ``owner/repo`` slug.
+        state: Canonical :class:`IssueState` (``OPEN`` or ``CLOSED``).
+        issue_limit: Max issues to fetch.
+        pr_limit: Max PRs to fetch.
+        issue_fields: Comma-separated JSON fields for ``gh issue list``.
+        pr_fields: Comma-separated JSON fields for ``gh pr list``.
     """
+    state_arg = state.lower()
     issues_raw = subprocess.check_output(
-        [
-            "gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "50",
-            "--json", "number,title,body,author,labels,comments,updatedAt",
-        ],
+        ["gh", "issue", "list", "--repo", repo, "--state", state_arg, "--limit", str(issue_limit), "--json", issue_fields],
         text=True,
     )
     prs_raw = subprocess.check_output(
-        [
-            "gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "30",
-            "--json", "number,title,body,author,labels,comments,reviews,files,headRefOid,isDraft,statusCheckRollup,mergeable,updatedAt",
-        ],
+        ["gh", "pr", "list", "--repo", repo, "--state", state_arg, "--limit", str(pr_limit), "--json", pr_fields],
         text=True,
     )
     issues = json.loads(issues_raw) if issues_raw.strip() else []
@@ -515,6 +607,38 @@ def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
     for item in prs:
         item["isPullRequest"] = True
     return issues + prs
+
+
+def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
+    """Fetch open issues and PRs with comments, reviews, CI checks, and changed files via ``gh`` (0 tokens).
+
+    Args:
+        repo: GitHub ``owner/repo`` slug.
+    """
+    return _fetch_threads_by_state(
+        repo=repo,
+        state=IssueState.OPEN,
+        issue_limit=50,
+        pr_limit=30,
+        issue_fields="number,title,body,author,labels,comments,state,createdAt,updatedAt",
+        pr_fields="number,title,body,author,labels,comments,reviews,files,headRefOid,isDraft,statusCheckRollup,mergeable,state,createdAt,updatedAt,mergedAt",
+    )
+
+
+def fetch_recent_closed_threads(repo: str) -> List[Dict[str, Any]]:
+    """Fetch recent closed/merged issues and PRs for 0-token sweep watermark checks.
+
+    Args:
+        repo: GitHub ``owner/repo`` slug.
+    """
+    return _fetch_threads_by_state(
+        repo=repo,
+        state=IssueState.CLOSED,
+        issue_limit=30,
+        pr_limit=30,
+        issue_fields="number,title,body,author,labels,comments,state,createdAt,updatedAt",
+        pr_fields="number,title,body,author,labels,comments,state,createdAt,updatedAt,mergedAt",
+    )
 
 
 def fetch_thread_metadata(repo: str, number: int) -> Tuple[bool, str]:
@@ -724,18 +848,6 @@ def collect_scheduled_sweeps(
     return eligible
 
 
-def _is_buildable_approved_issue(item: Dict[str, Any]) -> bool:
-    """Return True when ``item`` is an open approved issue not blocked by queue/security labels.
-
-    Args:
-        item: GitHub issue or pull request dictionary.
-    """
-    if item.get("isPullRequest"):
-        return False
-    labels = {lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])}
-    return IssueStateLabel.APPROVED in labels and not any(lbl in DEVELOPER_QUEUE_BLOCK_LABELS for lbl in labels)
-
-
 def check_role_has_work(
     role: AgentRole,
     repo_root: Path,
@@ -769,7 +881,7 @@ def check_role_has_work(
     if role_events:
         return EligibilityResult(role, True, f"{len(role_events)} pending event(s) for {role}.", len(role_events))
     if role == AgentRole.DEVELOPER:
-        approved_count = sum(1 for item in threads if _is_buildable_approved_issue(item))
+        approved_count = sum(1 for item in threads if _is_safe_approved_queue_issue(item, owner))
         if approved_count > 0:
             return EligibilityResult(role, True, f"{approved_count} approved issue(s) queued.", approved_count)
     if role in SCHEDULED_SWEEP_ROLES:
@@ -786,6 +898,7 @@ def build_dispatch_plan(
     owner: str,
     state: Dict[str, Any],
     include_scheduled: bool = False,
+    sweep_threads: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Tuple[List[Tuple[str, DispatchTarget]], List[Dict[str, Any]], Dict[str, str]]:
     """Build a deterministic 0-token execution plan for Cloud Triggers or local dispatchers.
 
@@ -796,6 +909,7 @@ def build_dispatch_plan(
         owner: Repository owner GitHub login.
         state: Loaded dispatcher state dictionary.
         include_scheduled: When True, also evaluate periodic sweep roles against watermarks.
+        sweep_threads: Optional combined open + recent-closed threads passed to periodic sweep checks.
     """
     processed_set: Set[str] = set(state.get("processed_ids", []))
     pr_dedup: Dict[str, str] = dict(state.get("recent_pr_dispatches", {}))
@@ -808,7 +922,8 @@ def build_dispatch_plan(
         config=config,
         recent_pr_dispatches=pr_dedup,
     )
-    sweeps = collect_scheduled_sweeps(repo_root, config, threads, watermarks) if include_scheduled else []
+    sweep_source = sweep_threads if sweep_threads is not None else threads
+    sweeps = collect_scheduled_sweeps(repo_root, config, sweep_source, watermarks) if include_scheduled else []
     return pending, sweeps, watermarks
 
 
@@ -841,14 +956,17 @@ def _run_serialized_poll(
         processed_list: List[str] = list(state.get("processed_ids", []))
         pr_dedup: Dict[str, str] = dict(state.get("recent_pr_dispatches", {}))
 
+        include_sched = bool(getattr(args, "include_scheduled", False))
         threads = fetch_open_threads(repo)
+        sweep_threads = threads + fetch_recent_closed_threads(repo) if include_sched else None
         pending, sweeps, watermarks = build_dispatch_plan(
             repo_root,
             config,
             threads,
             owner,
             state,
-            include_scheduled=bool(getattr(args, "include_scheduled", False)),
+            include_scheduled=include_sched,
+            sweep_threads=sweep_threads,
         )
         output_events = []
         for key, target in pending:
