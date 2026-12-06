@@ -52,11 +52,23 @@ class AntigravitySetupTest(unittest.TestCase):
                     "ux_qa",
                     "pm",
                     "triager",
+                    "staff",
                     "developer",
                     "team_tuner",
                     "dispatcher",
                 ],
             )
+            staff_cfg = json.loads((sidecars / "simplyfit-staff" / "sidecar.json").read_text(encoding="utf-8"))
+            self.assertEqual(staff_cfg["display_name"], "staff")
+            self.assertIn("command(gh pr comment)", staff_cfg["agent_permissions"]["access_grants"])
+            self.assertIn("command(gh pr edit)", staff_cfg["agent_permissions"]["access_grants"])
+            self.assertIn("command(gh pr checks)", staff_cfg["agent_permissions"]["access_grants"])
+            self.assertNotIn("command(git push)", staff_cfg["agent_permissions"]["access_grants"])
+
+            triager_cfg = json.loads((sidecars / "simplyfit-triager" / "sidecar.json").read_text(encoding="utf-8"))
+            self.assertIn("command(gh issue comment)", triager_cfg["agent_permissions"]["access_grants"])
+            self.assertNotIn("command(gh pr comment)", triager_cfg["agent_permissions"]["access_grants"])
+
             dev_cfg = json.loads((sidecars / "simplyfit-developer" / "sidecar.json").read_text(encoding="utf-8"))
             self.assertEqual(dev_cfg["display_name"], "developer")
             self.assertEqual(dev_cfg["restart_policy"], "always")
@@ -95,7 +107,8 @@ class AntigravitySetupTest(unittest.TestCase):
                 create_worktrees=False,
             )
             names = [c["display_name"] for c in created]
-            self.assertEqual(len(names), 7)
+            self.assertEqual(len(names), 8)
+            self.assertIn("staff", names)
             self.assertIn("team_tuner", names)
             self.assertIn("dispatcher", names)
             self.assertEqual(normalize_project_slug("Demo App"), "demo-app")
@@ -119,6 +132,7 @@ class AntigravitySetupTest(unittest.TestCase):
             "tt-ux-qa": "ux_qa",
             "tt-pm": "pm",
             "tt-triager": "triager",
+            "tt-staff": "staff",
             "tt-developer": "developer",
             "tt-team-tuner": "team_tuner",
         }

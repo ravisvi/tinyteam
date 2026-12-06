@@ -32,22 +32,69 @@ from setup_antigravity_automations import (
     resolve_role_doc_path,
 )
 from tinyteam_cli import detect_repo_slug, needs_owner_or_queue_triage
-from tinyteam_config import SecurityConfig, TinyTeamConfig, load_config
-from tinyteam_roles import AgentRole
+from tinyteam_config import (
+    PrReviewConfig,
+    SecurityConfig,
+    TinyTeamConfig,
+    load_config,
+    matches_any_glob,
+)
+from tinyteam_roles import (
+    AgentRole,
+    TRIAGE_SKIP_LABELS,
+    TriggerSource,
+    TypeLabel,
+    normalize_role,
+)
 
 
 MAX_STORED_EVENT_IDS: int = 500
 MAX_TITLE_LENGTH: int = 72
 DEFAULT_WORKTREE_ROOT: Path = Path.home() / "Desktop" / "Projects" / ".tinyteam-worktrees"
 
+USER_FACING_TYPE_LABELS: Tuple[TypeLabel, ...] = (TypeLabel.FEATURE_REQUEST, TypeLabel.UX)
+
 DEFAULT_ROLE_TASK_TITLES: Dict[AgentRole, str] = {
     AgentRole.CODE_QA: "Scheduled code audit",
     AgentRole.UX_QA: "Scheduled UI & visual diff audit",
     AgentRole.PM: "Weekly PRD sync",
     AgentRole.TRIAGER: "Daily issue triage",
+    AgentRole.STAFF: "PR & architecture review",
     AgentRole.DEVELOPER: "Approved queue run",
     AgentRole.TEAM_TUNER: "Weekly team tuning",
 }
+
+
+def select_stage1_pr_reviewers(
+    changed_files: Sequence[str],
+    pr_labels: Sequence[str],
+    pr_review: PrReviewConfig,
+) -> List[AgentRole]:
+    """Select conditional Stage 1 PR reviewers based on changed paths and ``pr_review:`` rules.
+
+    Skips ``pm`` on non-user-facing PRs, skips ``ux_qa`` on non-UI PRs, keeps ``code_qa``
+    off routine PRs unless opted in via ``code_qa_on_pr_paths``, and never returns ``triager``.
+
+    Args:
+        changed_files: Repo-relative file paths modified in the pull request.
+        pr_labels: GitHub labels currently applied to the pull request.
+        pr_review: Loaded :class:`PrReviewConfig` policy.
+    """
+    reviewers: List[AgentRole] = []
+    if pr_review.pm_on_user_facing:
+        pm_path_match = bool(pr_review.pm_paths) and any(
+            matches_any_glob(path, pr_review.pm_paths) for path in changed_files
+        )
+        pm_label_match = not pr_review.pm_paths and any(lbl in USER_FACING_TYPE_LABELS for lbl in pr_labels)
+        if pm_path_match or pm_label_match:
+            reviewers.append(AgentRole.PM)
+    if pr_review.ux_qa_paths and any(matches_any_glob(path, pr_review.ux_qa_paths) for path in changed_files):
+        reviewers.append(AgentRole.UX_QA)
+    if pr_review.code_qa_on_pr_paths and any(
+        matches_any_glob(path, pr_review.code_qa_on_pr_paths) for path in changed_files
+    ):
+        reviewers.append(AgentRole.CODE_QA)
+    return reviewers
 
 
 def load_dispatcher_state(state_path: Path) -> Dict[str, Any]:
@@ -144,6 +191,7 @@ def _coalesce_dispatches(
             instruction=merged_instr or primary_target.instruction,
             issue_title=primary_target.issue_title or entries[0][1].issue_title,
             absorbed_event_keys=absorbed,
+            head_sha=primary_target.head_sha or next((t.head_sha for _, t in entries if t.head_sha), ""),
         )
         coalesced.append((primary_key, merged_target))
     return coalesced
@@ -189,7 +237,7 @@ def collect_pending_dispatches(
                 agent=AgentRole.TRIAGER,
                 issue_number=number,
                 is_pull_request=False,
-                trigger="issue_opened",
+                trigger=TriggerSource.ISSUE_OPENED,
                 actor=issue_author,
                 instruction=f"Triage newly opened issue #{number}: {title}",
                 issue_title=title,
@@ -255,19 +303,10 @@ def _should_triage_new_issue(item: Dict[str, Any], labels: Sequence[str], repo_o
     """
     if needs_owner_or_queue_triage(item, repo_owner):
         return True
-    skip = (
-        "tinyteam:dashboard",
-        "scope:backlog",
-        "state:approved",
-        "state:pushback",
-        "state:in-progress",
-        "state:pr-open",
-        "state:needs-human-approval",
-    )
-    if any(lbl in skip for lbl in labels):
+    if any(lbl in TRIAGE_SKIP_LABELS for lbl in labels):
         return False
     return not any(
-        "<!-- tinyteam-agent:triager -->" in str(c.get("body", ""))
+        detect_sender_agent(str(c.get("body", ""))) == AgentRole.TRIAGER
         for c in item.get("comments", [])
     )
 
@@ -411,7 +450,7 @@ def build_agent_launch_prompt(
         f"{task_line}"
         f"4. Sign every GitHub comment with `<!-- tinyteam-agent:{target.agent} -->` and your slash-command persona header (never use `@`-mentions for TinyTeam roles).\n"
         f"   - If `triager` approves a valid current-scope issue, include `/developer` to hand off implementation.\n"
-        f"   - If `developer` opens/updates a PR, include `/triager /pm` for code and product review.{java_hint}\n"
+        f"   - If `developer` opens/updates a PR, tag `/staff` (plus conditional `/pm` or `/ux-qa` only when `pr_review:` paths apply; never tag `/triager` on PRs).{java_hint}\n"
     )
 
 
@@ -555,7 +594,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--project-id", default=os.environ.get("ANTIGRAVITY_PROJECT_ID", ""))
     parser.add_argument("--launch", action="store_true", help="Launch Antigravity conversations for pending events.")
     parser.add_argument("--mark-processed", action="store_true", help="Record dispatched events in state cursor.")
-    parser.add_argument("--launch-agent", default="", help="Directly launch one role (code_qa, ux_qa, pm, triager, developer, team_tuner).")
+    parser.add_argument("--launch-agent", default="", help="Directly launch one role (code_qa, ux_qa, pm, triager, staff, developer, team_tuner).")
     parser.add_argument("--issue", default="", help="Optional issue/PR number for --launch-agent.")
     parser.add_argument("--instruction", default="", help="Optional directive text for --launch-agent.")
     args = parser.parse_args(argv)
@@ -566,6 +605,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     plugin_dir = Path(args.plugin_dir).resolve()
 
     if args.launch_agent:
+        role = normalize_role(args.launch_agent)
+        if role is None:
+            raise SystemExit(f"Unknown TinyTeam role for --launch-agent: '{args.launch_agent}'")
         issue_num = int(str(args.issue).lstrip("#")) if str(args.issue).lstrip("#").isdigit() else 0
         is_pr, issue_title = (False, "")
         if issue_num > 0:
@@ -573,13 +615,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         default_instr = (
             f"Inspect and act on #{issue_num} following your role playbook."
             if issue_num > 0
-            else f"Run your scheduled/on-demand {args.launch_agent} pass on {config.project_name}."
+            else f"Run your scheduled/on-demand {role} pass on {config.project_name}."
         )
         target = DispatchTarget(
-            agent=args.launch_agent,
+            agent=role,
             issue_number=issue_num,
             is_pull_request=is_pr,
-            trigger="direct_launch",
+            trigger=TriggerSource.DIRECT_LAUNCH,
             actor=os.environ.get("USER", "owner"),
             instruction=args.instruction or default_instr,
             issue_title=issue_title,

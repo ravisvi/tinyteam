@@ -1,7 +1,7 @@
 {
   "name": "tinyteam",
   "displayName": "TinyTeam",
-  "description": "Drop an autonomous 6-agent product & engineering team (code_qa, ux_qa, pm, triager, developer, team_tuner) with GitHub /<role> slash routing, native Jetski /tt-* commands, local playbook personalization, and a 5-min 0-token dispatcher into any GitHub repository.",
+  "description": "Drop an autonomous 7-agent product & engineering team (code_qa, ux_qa, pm, triager, staff, developer, team_tuner) with GitHub /<role> slash routing, native Jetski /tt-* commands, local playbook personalization, and a 0-token dispatcher into any GitHub repository.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Set up tinyteam for this repository",

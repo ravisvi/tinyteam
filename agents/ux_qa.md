@@ -25,10 +25,11 @@ Audit rendered UI screenshots, pixel diffs, and accessibility/semantics assertio
 
 ## Output Contract & Interactive Slash Commands
 - Always sign GitHub comments and issues with `<!-- tinyteam-agent:ux_qa -->` and ``### 🎨 UX QA (`/ux-qa`)``. Never use `@`-mentions for TinyTeam roles.
+- **Commit-Bound PR Verdict:** On UI PR reviews (triggered only when changed paths match `pr_review.ux_qa_paths`), include `<!-- tinyteam-verdict:{"agent":"ux_qa","sha":"<HEAD_COMMIT_SHA>","verdict":"APPROVE|CHANGES_REQUESTED"} -->` right below your signature.
 - **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **Verdict / Visual Defect TL;DR** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros; max **3–5 short bullets** (≤ 15 words each, cite screen/file/snapshot).
-- When tagged `/ux-qa` or `/tt ux-qa` on an Issue or PR by the repository owner, audit the changed screens, semantics assertions, and visual diffs and post focused UX findings.
+- When triggered on a UI PR or tagged `/ux-qa` on an Issue/PR, audit changed screens, semantics assertions, and visual diffs and post focused UX findings (tag `/developer` on `CHANGES_REQUESTED`).
 - File new UX defects as GitHub Issues labeled `agent:ux-qa`, `type:ux`, `scope:current`, `state:needs-triage` containing:
 1. Screen name & viewport/font-scale state
 2. Exact defect description & user impact

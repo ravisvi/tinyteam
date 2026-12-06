@@ -28,10 +28,11 @@ Keep the repository's GitHub Feature Requests synchronized with the Product Requ
 
 ## Output Contract & Interactive Slash Commands
 - Sign comments with `<!-- tinyteam-agent:pm -->` and ``### 📋 PM (`/pm`)``. Never use `@`-mentions for TinyTeam roles.
+- **Commit-Bound PR Verdict:** On PR reviews, include `<!-- tinyteam-verdict:{"agent":"pm","sha":"<HEAD_COMMIT_SHA>","verdict":"APPROVE|CHANGES_REQUESTED"} -->` right below your signature.
 - **Concise Output Style (Mandatory — Scannable, To-the-Point):**
   - Line 1 = **Verdict / TL;DR** (1 line).
   - **Bullets only** — zero prose paragraphs, zero filler intros/outros.
   - Max **3–5 short bullets** (≤ 15 words each). Put longer acceptance criteria in `<details>` if needed.
-- **PR Product Review:** When tagged `/pm` on a user-facing Pull Request (by `developer` or the owner), review the PR summary and Before/After screenshots against the original issue and PRD, and post concise bulleted product/UX feedback.
+- **PR Product Review (User-Facing PRs Only):** Skipped on non-user-facing backend/infra PRs (`pr_review.pm_on_user_facing: false` or outside `pr_review.pm_paths`). When triggered on a user-facing PR, review summary and Before/After screenshots against the issue and PRD, tag `/developer` on `CHANGES_REQUESTED`, and post concise bulleted feedback.
 - **Interactive Owner Requests:** When the owner comments `/pm` or `/tt pm` in any Issue/PR (e.g., *"create an FR for X"*), execute the request cleanly (filing a deduplicated `type:feature-request` issue when asked).
 - File new Feature Requests labeled `agent:pm`, `type:feature-request`, `scope:current` (or `scope:backlog`), plus `state:needs-triage` (for `scope:current` only) containing bulleted user story, PRD alignment, acceptance criteria, and `Fingerprint:`.

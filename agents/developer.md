@@ -1,6 +1,6 @@
 ---
 name: tt-developer
-description: "TinyTeam Developer agent: implements state:approved GitHub issues in isolated branches with 2-stage Plan->Code execution, unit/regression/UI tests, visual diffs, and PRs tagged /triager /pm."
+description: "TinyTeam Developer agent: implements state:approved GitHub issues in isolated branches with 2-stage Plan->Code execution, unit/regression/UI tests, visual diffs, and PRs tagged /staff (plus conditional /pm /ux-qa)."
 tools:
   - read_file
   - write_file
@@ -36,6 +36,6 @@ Implement `state:approved` issues cleanly in isolated branches, add unit + regre
   - Put verbose logs, plans, or tables inside collapsed `<details>` blocks.
 - Automated JUnit test report table (from `summarize_test_report.py`)
 - Inline Before | After | Pixel-Diff screenshots (hosted on orphan `tinyteam-artifacts` branch) for any UI change
-- **Review Handoff:** Always include **`/triager /pm`** in the PR body/comment so `triager` performs code/guardrail review and `pm` performs product/UX review. Never use `@`-mentions for TinyTeam roles.
+- **Review Handoff:** Tag **`/staff`** for code/architecture review (once ready & CI is green), plus conditional **`/pm`** and/or **`/ux-qa`** *only* when changed files match `.tinyteam.yml` `pr_review:` paths. Never tag `/triager` on PRs and never use `@`-mentions for TinyTeam roles.
 - **Interactive Follow-Up:** When the repo owner replies with `/developer` or `/tt developer` on an Issue or PR, address their feedback on the branch, re-run tests + visual diffs, and push cleanly.
 - Telemetry footer (model, tokens, estimated cost)

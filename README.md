@@ -6,7 +6,7 @@
 
 > **Drop a tiny autonomous product & engineering team into any GitHub repository.**
 
-TinyTeam is an open-source **Antigravity Plugin** and **GitHub Actions harness** that wires a 6-agent product & engineering team—plus a **5-minute 0-token event dispatcher**—directly onto your GitHub Issues and Pull Requests. Every agent runs natively inside **Antigravity** (all appearing in the same project sidebar while editing inside isolated per-agent git worktrees), with serverless GitHub Actions handling CI, visual diffs, and security gates.
+TinyTeam is an open-source **Antigravity Plugin** and **GitHub Actions harness** that wires a 7-agent product & engineering team—plus a **0-token event dispatcher**—directly onto your GitHub Issues and Pull Requests. Every agent runs natively inside **Antigravity** (either 24/7 via Remote Cloud Triggers or locally in isolated per-agent git worktrees), with serverless GitHub Actions handling clean-room CI, visual diffs, and security gates.
 
 ---
 
@@ -15,12 +15,13 @@ TinyTeam is an open-source **Antigravity Plugin** and **GitHub Actions harness**
 | Role | GitHub Comment Command | Antigravity Slash Command | Native Plugin Agent | Default Cadence | Model Tier (Configurable) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`code_qa`** | `/code-qa` · `/tt code-qa` | `/tt-code-qa` | `tt-code-qa` | 3×/week (0-token skip if no source changes) | Coding / Fast failover pool |
-| **`ux_qa`** | `/ux-qa` · `/tt ux-qa` | `/tt-ux-qa` | `tt-ux-qa` | 2×/week (0-token skip if no UI changes) | Coding / Fast failover pool |
-| **`pm`** | `/pm` · `/tt pm` | `/tt-pm` | `tt-pm` | Weekly + on PR/slash command | Planning / Reasoning pool |
-| **`triager`** | `/triager` · `/tt triager` | `/tt-triager` | `tt-triager` | Instant on new issues + daily sweep | Planning / Reasoning pool |
-| **`developer`** | `/developer` · `/tt developer` | `/tt-developer` | `tt-developer` | Event-driven on approval / `/developer` | Plan: Reasoning · Code: Coding pool |
-| **`team_tuner`** | `/team-tuner` · `/tt team-tuner` | `/tt-team-tuner` | `tt-team-tuner` | Weekly (0-token skip if idle) | Planning / Reasoning pool |
-| **`dispatcher`** | *(polls GitHub automatically)* | `/tt-dispatch` | *(0-token Python)* | **Every 5 min (`*/5 * * * *`)** + on-demand | **0 LLM tokens** |
+| **`ux_qa`** | `/ux-qa` · `/tt ux-qa` | `/tt-ux-qa` | `tt-ux-qa` | Conditional UI PRs + 2×/week sweep | Coding / Fast failover pool |
+| **`pm`** | `/pm` · `/tt pm` | `/tt-pm` | `tt-pm` | Conditional user-facing PRs + weekly PRD sync | Planning / Reasoning pool |
+| **`triager`** | `/triager` · `/tt triager` | `/tt-triager` | `tt-triager` | Issue intake & prioritization ONLY (never PR reviews) | Planning / Reasoning pool |
+| **`staff`** | `/staff` · `/tt staff` | `/tt-staff` | `tt-staff` | Ready, CI-green PRs + `size:M/L` design plans | Staff / Reasoning pool |
+| **`developer`** | `/developer` · `/tt developer` | `/tt-developer` | `tt-developer` | Event-driven on approval, review feedback, or merge | Plan: Reasoning · Code: Coding pool |
+| **`team_tuner`** | `/team-tuner` · `/tt team-tuner` | `/tt-team-tuner` | `tt-team-tuner` | Weekly (learns from owner reviews, 0-token skip if idle) | Planning / Reasoning pool |
+| **`dispatcher`** | *(polls GitHub automatically)* | `/tt-dispatch` | *(0-token Python)* | Configurable cron (0-token early exit when idle) | **0 LLM tokens** |
 
 ---
 
@@ -28,29 +29,31 @@ TinyTeam is an open-source **Antigravity Plugin** and **GitHub Actions harness**
 
 ```mermaid
 flowchart LR
-    I["New Issue (Owner or QA)"] --> T["triager (/triager)"]
+    I["New Issue (Owner or QA)"] --> T["triager (/triager — intake only)"]
     T -->|"APPROVE + /developer"| D["developer (/developer)"]
     T -->|"PUSHBACK / NEEDS_HUMAN_APPROVAL"| H["Repository Owner"]
-    D -->|"PR + JUnit Report + Visual Diffs + /triager /pm"| R["triager & pm Review"]
-    R --> H
-    H -->|"Comment /developer, /pm, /triager on GitHub"| DISP["5-min 0-token dispatcher"]
-    DISP -->|"Opens <role>: PR #N — <title> in sidebar"| R
-    H -->|"Merge or human:pushback"| TT["team_tuner (Weekly)"]
+    D -->|"PR + Green CI"| S1["Conditional Stage 1: pm & ux_qa (UI/user-facing only)"]
+    S1 --> ST["Stage 2: staff (/staff — architecture LGTM)"]
+    ST -->|"LGTM + Green CI"| D
+    H -->|"Approve PR or comment /<role>"| DISP["0-token dispatcher"]
+    DISP --> D
+    H -->|"Merge or human:pushback"| TT["team_tuner (Weekly — trains staff/dev)"]
     TT -->|"Track A: type:team-tuning"| T
     TT -.->|"Track B (opt-in): sanitized upstream issue"| UP["ravisvi/tinyteam"]
 ```
 
 ### Slash Commands on GitHub (Zero `@username` Collisions)
-- **Invoke any role in any GitHub Issue or PR comment** using `/developer`, `/triager`, `/pm`, `/code-qa`, `/ux-qa`, `/team-tuner` (or `/tt <role>`). TinyTeam intentionally **never** uses `@`-mentions so GitHub never autocompletes or notifies unrelated user profiles.
-- Every agent signs its GitHub comments with a hidden loop-guard marker and a readable persona header (`🧭 Triager`, `🛠️ Developer`, `📋 PM`, `🔍 Code QA`, `🎨 UX QA`, `🎛️ Team Tuner`).
+- **Invoke any role in any GitHub Issue or PR comment** using `/developer`, `/staff`, `/triager`, `/pm`, `/code-qa`, `/ux-qa`, `/team-tuner` (or `/tt <role>`). TinyTeam intentionally **never** uses `@`-mentions so GitHub never autocompletes or notifies unrelated user profiles.
+- Every agent signs its GitHub comments with a hidden loop-guard marker and a readable persona header (`🧭 Triager`, `🏛️ Staff`, `🛠️ Developer`, `📋 PM`, `🔍 Code QA`, `🎨 UX QA`, `🎛️ Team Tuner`).
+- PR reviewers (`staff`, `pm`, `ux_qa`) also emit a commit-bound verdict marker (`<!-- tinyteam-verdict:{"agent":"staff","sha":"...","verdict":"LGTM"} -->`) tied to the latest PR commit SHA.
 - Mention parsing ignores persona headers, telemetry footers, fenced code blocks, `@`-mentions, and Unix paths (e.g., `` `/dev/null` ``).
 
 ### Native Calls Inside Antigravity
 You never need to type long CLI commands inside Antigravity:
-1. **Direct Slash Commands (Same Conversation):** Type `/tt-developer #11`, `/tt-triager`, `/tt-pm`, `/tt-code-qa`, `/tt-ux-qa`, or `/tt-team-tuner` in any Antigravity chat to run that agent **directly in your current conversation** so you can iterate interactively without switching chats. (Type `/tt-dispatch` to run the 0-token GitHub event dispatcher on demand.)
-2. **Native Plugin Agents:** All 6 roles (`tt-developer`, `tt-triager`, `tt-pm`, `tt-code-qa`, `tt-ux-qa`, `tt-team-tuner`) register natively as Antigravity plugin agents and subagents.
-3. **Unified Project Sidebar + Descriptive Titles + Isolated Git Worktrees (Background & Scheduled Runs):** Every asynchronous agent conversation launched by the 5-minute dispatcher, `/tt-dispatch`, or scheduled automations is created inside **the same Antigravity sidebar project** with a clean, role-first title showing exactly what it is working on (e.g., `triager: PR #12 — docs: add README`, `developer: #11 — Add README`, `pm: Weekly PRD sync`), while executing file edits and builds inside its own isolated git worktree.
-4. **Hands-Free 5-Minute Deduplicated Dispatcher:** Once `dispatcher` is enabled in the Antigravity **Automations** dashboard, commenting `/developer` or `/pm` on GitHub (even from mobile) wakes the full Antigravity agent inside your sidebar within ≤5 minutes at **0 LLM tokens** when idle. Multiple triggers targeting the same `(agent, issue_number)` in one poll are automatically coalesced and lockfile-serialized so an agent never double-runs on the same thread.
+1. **Direct Slash Commands (Same Conversation):** Type `/tt-developer #11`, `/tt-staff`, `/tt-triager`, `/tt-pm`, `/tt-code-qa`, `/tt-ux-qa`, or `/tt-team-tuner` in any Antigravity chat to run that agent **directly in your current conversation** so you can iterate interactively without switching chats. (Type `/tt-dispatch` to run the 0-token GitHub event dispatcher on demand.)
+2. **Native Plugin Agents:** All 7 roles (`tt-developer`, `tt-staff`, `tt-triager`, `tt-pm`, `tt-code-qa`, `tt-ux-qa`, `tt-team-tuner`) register natively as Antigravity plugin agents and subagents.
+3. **Unified Project Sidebar + Descriptive Titles + Isolated Git Worktrees (Background & Scheduled Runs):** Every asynchronous agent conversation launched by the dispatcher, `/tt-dispatch`, or scheduled automations is created inside **the same Antigravity sidebar project** with a clean, role-first title showing exactly what it is working on (e.g., `staff: PR #12 — docs: add README`, `developer: #11 — Add README`, `pm: Weekly PRD sync`), while executing file edits and builds inside its own isolated git worktree.
+4. **Hands-Free Deduplicated Dispatcher:** Commenting `/developer`, `/staff`, or `/pm` on GitHub (even from mobile) wakes the full Antigravity agent at **0 LLM tokens** when idle. Multiple triggers targeting the same `(agent, issue_number)` in one poll are automatically coalesced and lockfile-serialized so an agent never double-runs on the same thread.
 
 ---
 
@@ -131,7 +134,7 @@ git clone https://github.com/ravisvi/tinyteam.git ~/.gemini/config/plugins/tinyt
 Then open your target repository in Antigravity and run `/tinyteam-setup` (or ask *"Set up tinyteam for this repository"*).
 
 ### 2. Provision Unified-Sidebar Antigravity Automations
-Provision isolated git worktrees and scheduled role automations (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, `team_tuner`)—all targeting the same Antigravity sidebar project with descriptive `<role>: <task>` conversation titles—plus the 5-minute 0-token `dispatcher`:
+Provision isolated git worktrees and scheduled role automations (`code_qa`, `ux_qa`, `pm`, `triager`, `staff`, `developer`, `team_tuner`)—all targeting the same Antigravity sidebar project with descriptive `<role>: <task>` conversation titles—plus the 0-token `dispatcher`:
 ```bash
 python3 ~/.gemini/config/plugins/tinyteam/scripts/setup_antigravity_automations.py \
   --repo-root /path/to/your-repo \

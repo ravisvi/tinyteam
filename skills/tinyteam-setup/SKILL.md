@@ -5,7 +5,7 @@ description: Onboard any GitHub repository to TinyTeam — inspects the project 
 
 # TinyTeam Repository Setup Skill
 
-Use this skill whenever the user wants to set up, configure, or upgrade **TinyTeam** (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, `team_tuner`, plus the 0-token `dispatcher`) on a GitHub repository.
+Use this skill whenever the user wants to set up, configure, or upgrade **TinyTeam** (`code_qa`, `ux_qa`, `pm`, `triager`, `staff`, `developer`, `team_tuner`, plus the 0-token `dispatcher`) on a GitHub repository.
 
 ## Step 1: Inspect the Target Repository
 1. Detect the GitHub slug (`git remote get-url origin`) and verify `gh auth status`.
@@ -19,7 +19,7 @@ Use this skill whenever the user wants to set up, configure, or upgrade **TinyTe
 
 ## Step 2: Generate `.tinyteam.yml`
 1. Copy `templates/tinyteam.yml` from this plugin into `<repo>/.tinyteam.yml`.
-2. Populate `project`, `adapter`, `commands`, the consolidated `security:` section (`max_handoffs_per_thread`, `owner_only_comment_triggers`, `require_owner_approval_for_tuner_and_external`, `max_pr_files`, `max_pr_net_loc`, `protected_paths`), `models`, and `token_budgets`.
+2. Populate `project`, `adapter`, `commands`, `autonomy`, `pr_review`, the consolidated `security:` section (`max_handoffs_per_thread`, `owner_only_comment_triggers`, `require_owner_approval_for_tuner_and_external`, `max_pr_files`, `max_pr_net_loc`, `pr_limit_exclude_globs`, `protected_paths`), `models`, and `token_budgets`.
 3. Validate the config using `scripts/tinyteam_config.py --check <repo>/.tinyteam.yml`.
 
 ## Step 3: Wire Thin Reusable GitHub Actions Workflow
@@ -32,10 +32,10 @@ Run:
 ```bash
 bash <plugin-dir>/scripts/bootstrap_github.sh <owner>/<repo>
 ```
-This idempotently creates all `agent:*`, `type:*` (including `type:team-tuning`), `scope:*`, `state:*`, `priority:*`, `human:*`, and `size:*` labels plus starter milestones (`v0-polish`, `v1-roadmap`, `v2-future`).
+This idempotently creates all `agent:*` (including `agent:staff`), `type:*` (including `type:team-tuning`), `scope:*`, `state:*`, `priority:*`, `human:*`, and `size:*` labels plus starter milestones (`v0-polish`, `v1-roadmap`, `v2-future`).
 
 ## Step 5: Provision Isolated Per-Agent Workspaces & Unified-Sidebar Automations
-Create a dedicated git worktree workspace and scheduled automation (`code_qa`, `ux_qa`, `pm`, `triager`, `developer`, `team_tuner`) plus the 5-minute 0-token `dispatcher`—all routed into the same Antigravity sidebar project via `--project-id "$ANTIGRAVITY_PROJECT_ID"` with descriptive `<role>: <issue/PR title>` conversation titles:
+Create a dedicated git worktree workspace and scheduled automation (`code_qa`, `ux_qa`, `pm`, `triager`, `staff`, `developer`, `team_tuner`) plus the 0-token `dispatcher`—all routed into the same Antigravity sidebar project via `--project-id "$ANTIGRAVITY_PROJECT_ID"` with descriptive `<role>: <issue/PR title>` conversation titles:
 ```bash
 python3 <plugin-dir>/scripts/setup_antigravity_automations.py \
   --repo-root . \

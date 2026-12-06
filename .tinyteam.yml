@@ -19,6 +19,14 @@ scopes:
   active_label: scope:current
   backlog_label: scope:backlog
 
+pr_review:
+  # TinyTeam is a headless Python harness with no UI: skip pm and ux_qa on PRs, go straight to staff.
+  pm_on_user_facing: false
+  pm_paths: []
+  ux_qa_paths: []
+  code_qa_on_pr_paths: []
+  require_staff_lgtm_before_merge: true
+
 security:
   max_handoffs_per_thread: 4
   owner_only_comment_triggers: true
@@ -37,6 +45,7 @@ models:
   scanner: gemini-4-hydrogen
   planner: gemini-4-neon
   triager: gemini-4-carbon
+  staff: gemini-4-carbon
   coder: gemini-4-hydrogen
   team_tuner: gemini-4-neon
   failover_chain:

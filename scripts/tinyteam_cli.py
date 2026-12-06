@@ -23,20 +23,25 @@ from run_agent import (
     should_use_two_stage_planning,
 )
 from tinyteam_config import TinyTeamConfig, load_config
-from tinyteam_roles import AgentRole
+from tinyteam_roles import (
+    AgentRole,
+    IssueStateLabel,
+    PriorityLabel,
+    ReviewVerdict,
+    SENSITIVE_ISSUE_LABELS,
+    ScopeLabel,
+    SizeLabel,
+    TRIAGE_SKIP_LABELS,
+    TypeLabel,
+)
 from update_metrics_dashboard import load_usage_records
 
 
-PRIORITY_ORDER: Dict[str, int] = {"priority:P0": 0, "priority:P1": 1, "priority:P2": 2}
-TRIAGE_SKIP_LABELS: Tuple[str, ...] = (
-    "tinyteam:dashboard",
-    "scope:backlog",
-    "state:approved",
-    "state:pushback",
-    "state:in-progress",
-    "state:pr-open",
-    "state:needs-human-approval",
-)
+PRIORITY_ORDER: Dict[PriorityLabel, int] = {
+    PriorityLabel.P0: 0,
+    PriorityLabel.P1: 1,
+    PriorityLabel.P2: 2,
+}
 
 
 def resolve_gemini_api_key(repo_root: Path) -> Optional[str]:
@@ -86,7 +91,7 @@ def needs_owner_or_queue_triage(issue: Dict[str, Any], repo_owner: str) -> bool:
     labels = _extract_labels(issue)
     if any(lbl in TRIAGE_SKIP_LABELS for lbl in labels):
         return False
-    if "state:needs-triage" in labels:
+    if IssueStateLabel.NEEDS_TRIAGE in labels:
         return True
     author = str(issue.get("author", {}).get("login", "")).lower()
     return author == repo_owner.lower()
@@ -240,33 +245,36 @@ def execute_triager_on_issue(
     verdict_obj = parse_triage_json(result.text)
     labels = _extract_labels(issue)
     author = str(issue.get("author", {}).get("login", ""))
-    verdict = str(verdict_obj.get("verdict", "NEEDS_HUMAN_APPROVAL")).upper()
+    verdict_raw = str(verdict_obj.get("verdict", ReviewVerdict.NEEDS_HUMAN_APPROVAL)).upper()
+    try:
+        verdict = ReviewVerdict(verdict_raw)
+    except ValueError:
+        verdict = ReviewVerdict.NEEDS_HUMAN_APPROVAL
 
     # Enforce hard prompt-injection invariant regardless of LLM output.
-    if any(
-        lbl in ("agent:team-tuner", "agent:retro", "type:harness-feedback", "type:team-tuning")
-        for lbl in labels
-    ) or (author.lower() != owner.lower() and verdict == "APPROVE"):
-        verdict = "NEEDS_HUMAN_APPROVAL"
+    if any(lbl in SENSITIVE_ISSUE_LABELS for lbl in labels) or (
+        author.lower() != owner.lower() and verdict == ReviewVerdict.APPROVE
+    ):
+        verdict = ReviewVerdict.NEEDS_HUMAN_APPROVAL
 
     state_label = {
-        "APPROVE": "state:approved",
-        "PUSHBACK": "state:pushback",
-        "NEEDS_HUMAN_APPROVAL": "state:needs-human-approval",
-    }.get(verdict, "state:needs-human-approval")
+        ReviewVerdict.APPROVE: IssueStateLabel.APPROVED,
+        ReviewVerdict.PUSHBACK: IssueStateLabel.PUSHBACK,
+        ReviewVerdict.NEEDS_HUMAN_APPROVAL: IssueStateLabel.NEEDS_HUMAN_APPROVAL,
+    }.get(verdict, IssueStateLabel.NEEDS_HUMAN_APPROVAL)
 
     add_labels = [
         state_label,
-        str(verdict_obj.get("priority", "priority:P1")),
-        str(verdict_obj.get("size", "size:M")),
-        str(verdict_obj.get("scope", "scope:current")),
-        str(verdict_obj.get("type", "type:feature-request")),
+        str(verdict_obj.get("priority", PriorityLabel.P1)),
+        str(verdict_obj.get("size", SizeLabel.MEDIUM)),
+        str(verdict_obj.get("scope", ScopeLabel.CURRENT)),
+        str(verdict_obj.get("type", TypeLabel.FEATURE_REQUEST)),
     ]
     hints = "\n".join(f"- {h}" for h in verdict_obj.get("implementation_hints", []))
     handoff_line = ""
-    if verdict == "APPROVE":
+    if verdict == ReviewVerdict.APPROVE:
         handoff_line = "\n**Next Step:** /developer — Approved and ready to implement!\n"
-    elif verdict == "NEEDS_HUMAN_APPROVAL":
+    elif verdict == ReviewVerdict.NEEDS_HUMAN_APPROVAL:
         handoff_line = "\n**Next Step:** Awaiting repository owner approval before handing off to Developer (apply `state:approved` or comment `/developer` to proceed).\n"
     comment = (
         format_agent_signature(AgentRole.TRIAGER)
@@ -286,8 +294,8 @@ def execute_triager_on_issue(
         cmd = ["gh", "issue", "edit", str(issue["number"]), "--repo", repo]
         for lbl in add_labels:
             cmd.extend(["--add-label", lbl])
-        if "state:needs-triage" in labels:
-            cmd.extend(["--remove-label", "state:needs-triage"])
+        if IssueStateLabel.NEEDS_TRIAGE in labels:
+            cmd.extend(["--remove-label", IssueStateLabel.NEEDS_TRIAGE])
         subprocess.check_call(cmd)
     return {"issue": issue["number"], "verdict": verdict, "labels": add_labels, "model": result.model}
 
@@ -303,9 +311,9 @@ def print_status(repo: str, config: TinyTeamConfig, usage_path: Path) -> None:
     owner = repo.split("/", 1)[0]
     issues = _gh_json(["issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,labels,author"], repo)
     triage_queue = [i for i in issues if needs_owner_or_queue_triage(i, owner)]
-    approved = [i for i in issues if "state:approved" in _extract_labels(i)]
+    approved = [i for i in issues if IssueStateLabel.APPROVED in _extract_labels(i)]
     approved.sort(key=lambda i: issue_priority_rank(_extract_labels(i), str(i.get("author", {}).get("login", "")), owner))
-    human_gate = [i for i in issues if "state:needs-human-approval" in _extract_labels(i)]
+    human_gate = [i for i in issues if IssueStateLabel.NEEDS_HUMAN_APPROVAL in _extract_labels(i)]
 
     usage = load_usage_records(usage_path)
     budget = check_monthly_budget(AgentRole.CODE_QA, config, usage)

@@ -111,6 +111,10 @@ class RunAgentTest(unittest.TestCase):
         self.assertFalse(has_relevant_changes([], ["app/src/"]))
         self.assertTrue(has_relevant_changes(["app/src/Main.kt"], ["app/src/"]))
         self.assertEqual(resolve_model_pool("code_qa", _sample_config())[0], "gemini-2.5-flash")
+        cfg_with_staff = _sample_config()
+        cfg_with_staff.models["staff"] = "gemini-4-carbon"
+        self.assertEqual(resolve_model_pool("staff", cfg_with_staff)[0], "gemini-4-carbon")
+        self.assertEqual(resolve_model_pool("staff", _sample_config())[0], "gemini-2.5-pro")
 
     def test_invoke_with_failover_rotates_on_429_and_formats_telemetry(self) -> None:
         """Rotates immediately to fallback model on 429 RESOURCE_EXHAUSTED."""
