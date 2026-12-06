@@ -10,7 +10,13 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from tinyteam_roles import AgentRole, CORE_AGENT_ROLES
+from tinyteam_roles import (
+    AGENT_LABEL_TO_ROLE,
+    AgentRole,
+    CORE_AGENT_ROLES,
+    HumanLabel,
+    IssueStateLabel,
+)
 
 
 KNOWN_AGENTS: Tuple[AgentRole, ...] = CORE_AGENT_ROLES
@@ -67,17 +73,9 @@ def _detect_agent_from_labels(labels: Sequence[str]) -> Optional[AgentRole]:
     Args:
         labels: Sequence of GitHub label names attached to an issue or PR.
     """
-    mapping: Dict[str, AgentRole] = {
-        "agent:code-qa": AgentRole.CODE_QA,
-        "agent:ux-qa": AgentRole.UX_QA,
-        "agent:pm": AgentRole.PM,
-        "agent:triager": AgentRole.TRIAGER,
-        "agent:developer": AgentRole.DEVELOPER,
-        "agent:team-tuner": AgentRole.TEAM_TUNER,
-    }
     for label in labels:
-        if label in mapping:
-            return mapping[label]
+        if label in AGENT_LABEL_TO_ROLE:
+            return AGENT_LABEL_TO_ROLE[label]
     return None
 
 
@@ -88,7 +86,7 @@ def _is_human_pushback(item: Dict[str, Any], labels: Sequence[str]) -> bool:
         item: GitHub issue or pull request JSON dictionary.
         labels: Extracted label name sequence.
     """
-    if "human:pushback" in labels or "human:override" in labels:
+    if HumanLabel.PUSHBACK in labels or HumanLabel.OVERRIDE in labels:
         return True
     if str(item.get("stateReason", "")).upper() == "NOT_PLANNED":
         return True
@@ -149,7 +147,7 @@ def aggregate_metrics(
             continue
         entry = metrics.setdefault(agent, AgentMetrics(agent=agent))
         entry.filed_count += 1
-        if "state:approved" in labels or "state:pr-open" in labels or item.get("merged"):
+        if IssueStateLabel.APPROVED in labels or IssueStateLabel.PR_OPEN in labels or item.get("merged"):
             entry.triager_approved_count += 1
         if _is_human_pushback(item, labels):
             entry.human_pushback_count += 1

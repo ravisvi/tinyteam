@@ -16,16 +16,20 @@ import urllib.error
 import urllib.request
 
 from tinyteam_config import TinyTeamConfig, load_config
-from tinyteam_roles import AgentRole, DISCOVERY_ROLES
+from tinyteam_roles import (
+    AgentRole,
+    DISCOVERY_ROLES,
+    IssueStateLabel,
+    ModelSlot,
+    SENSITIVE_ISSUE_LABELS,
+    ScopeLabel,
+    SizeLabel,
+    TypeLabel,
+)
 from update_metrics_dashboard import load_usage_records
 
 
-SENSITIVE_TUNER_LABELS: Tuple[str, ...] = (
-    "agent:team-tuner",
-    "agent:retro",
-    "type:harness-feedback",
-    "type:team-tuning",
-)
+SENSITIVE_TUNER_LABELS: Tuple[str, ...] = SENSITIVE_ISSUE_LABELS
 DISCOVERY_AGENTS: Tuple[AgentRole, ...] = DISCOVERY_ROLES
 
 # Approximate USD per 1M tokens (input, output) for soft budget accounting.
@@ -105,9 +109,9 @@ def can_developer_run_on_issue(
         approving_actor: GitHub login of the actor who added ``state:approved``.
         repository_owner: GitHub login of the repository owner/maintainer.
     """
-    if "state:approved" not in issue_labels:
-        return RunDecision(False, "Issue is missing required 'state:approved' label.")
-    if "scope:backlog" in issue_labels:
+    if IssueStateLabel.APPROVED not in issue_labels:
+        return RunDecision(False, f"Issue is missing required '{IssueStateLabel.APPROVED}' label.")
+    if ScopeLabel.BACKLOG in issue_labels:
         return RunDecision(False, "Backlog issues cannot trigger developer until moved to active scope.")
 
     owner_lc = repository_owner.lower()
@@ -180,28 +184,29 @@ def should_use_two_stage_planning(issue_labels: Sequence[str]) -> bool:
     Args:
         issue_labels: GitHub labels attached to the approved issue.
     """
-    return any(lbl in ("size:M", "size:L", "type:feature-request") for lbl in issue_labels)
+    planning_labels = (SizeLabel.MEDIUM, SizeLabel.LARGE, TypeLabel.FEATURE_REQUEST)
+    return any(lbl in planning_labels for lbl in issue_labels)
 
 
 def resolve_model_pool(agent: str, config: TinyTeamConfig, stage: str = "primary") -> List[str]:
     """Resolve the ordered primary + failover model list for ``agent`` and ``stage``.
 
     Args:
-        agent: Agent identifier (``code_qa``, ``ux_qa``, ``pm``, ``triager``, ``developer``, ``team_tuner``).
+        agent: Agent identifier (``code_qa``, ``ux_qa``, ``pm``, ``triager``, ``staff``, ``developer``, ``team_tuner``).
         config: Loaded :class:`TinyTeamConfig`.
         stage: ``primary`` or ``plan`` (for ``developer`` Stage 1 planning).
     """
-    role_map = {
-        AgentRole.CODE_QA: "scanner",
-        AgentRole.UX_QA: "scanner",
-        AgentRole.PM: "planner",
-        AgentRole.TRIAGER: "triager",
-        AgentRole.STAFF: "staff",
-        AgentRole.TEAM_TUNER: "team_tuner",
-        AgentRole.DEVELOPER: "planner" if stage == "plan" else "coder",
+    role_map: Dict[AgentRole, ModelSlot] = {
+        AgentRole.CODE_QA: ModelSlot.SCANNER,
+        AgentRole.UX_QA: ModelSlot.SCANNER,
+        AgentRole.PM: ModelSlot.PLANNER,
+        AgentRole.TRIAGER: ModelSlot.TRIAGER,
+        AgentRole.STAFF: ModelSlot.STAFF,
+        AgentRole.TEAM_TUNER: ModelSlot.TEAM_TUNER,
+        AgentRole.DEVELOPER: ModelSlot.PLANNER if stage == "plan" else ModelSlot.CODER,
     }
-    role_key = role_map.get(agent, "coder")
-    primary = config.models.get(role_key, "gemini-2.5-pro")
+    role_key = role_map.get(agent, ModelSlot.CODER)
+    primary = config.models.get(role_key) or config.models.get(ModelSlot.TRIAGER) or "gemini-2.5-pro"
     ordered: List[str] = [primary]
     for fallback in config.failover_chain:
         if fallback not in ordered:

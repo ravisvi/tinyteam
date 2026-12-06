@@ -13,7 +13,7 @@ import sys
 from typing import Dict, List, Optional, Sequence
 
 from tinyteam_config import TinyTeamConfig, load_config
-from tinyteam_roles import AgentRole, AutonomyMode, DISPATCHER_NAME
+from tinyteam_roles import AgentRole, AutonomyMode, DISCOVERY_ROLES, DISPATCHER_NAME
 
 
 DEFAULT_TIMEZONE: str = "America/Los_Angeles"
@@ -82,6 +82,12 @@ AGENT_SPECS: Sequence[AgentScheduleSpec] = (
         summary="Daily 4:00 AM: verifies queued and owner-raised issues, assigns P0/P1/P2 priorities, and gates scope.",
     ),
     AgentScheduleSpec(
+        agent=AgentRole.STAFF,
+        cron=CRON_DAILY_4AM,
+        model=MODEL_GEMINI_4_CARBON_HIGH,
+        summary="Reviews ready, CI-green PRs and size:M/L design plans with full module context for architecture and quality.",
+    ),
+    AgentScheduleSpec(
         agent=AgentRole.DEVELOPER,
         cron=CRON_DAILY_5AM,
         model=MODEL_GEMINI_4_HYDROGEN_HIGH,
@@ -103,11 +109,13 @@ MODE_SCHEDULE_PRESETS: Dict[AutonomyMode, Dict[str, str]] = {
     AutonomyMode.AUTO_ITERATE: {
         AgentRole.PM: CRON_TWICE_DAILY_9AM_9PM,
         AgentRole.TRIAGER: CRON_EVERY_4_HOURS,
+        AgentRole.STAFF: CRON_EVERY_4_HOURS,
         AgentRole.DEVELOPER: CRON_EVERY_3_HOURS_AT_30,
     },
     AutonomyMode.AUTONOMOUS: {
         AgentRole.PM: CRON_TWICE_DAILY_9AM_9PM,
         AgentRole.TRIAGER: CRON_EVERY_4_HOURS,
+        AgentRole.STAFF: CRON_EVERY_4_HOURS,
         AgentRole.DEVELOPER: CRON_EVERY_3_HOURS_AT_30,
         DISPATCHER_NAME: CRON_HOURLY_3PM_TO_10PM_ELSE_EVERY_2_HOURS,
     },
@@ -266,12 +274,19 @@ def build_access_grants(
         "command(gh pr view)",
         "command(python3)",
     ]
-    if spec.agent in (AgentRole.CODE_QA, AgentRole.UX_QA, AgentRole.PM, AgentRole.TEAM_TUNER):
+    if spec.agent in DISCOVERY_ROLES:
         grants.append("command(gh issue create)")
-    if spec.agent in (AgentRole.TRIAGER, AgentRole.PM):
-        grants.extend(["command(gh issue comment)", "command(gh pr comment)"])
     if spec.agent == AgentRole.TRIAGER:
-        grants.append("command(gh issue edit)")
+        grants.extend(["command(gh issue comment)", "command(gh issue edit)"])
+    if spec.agent == AgentRole.PM:
+        grants.extend(["command(gh issue comment)", "command(gh pr comment)"])
+    if spec.agent == AgentRole.STAFF:
+        grants.extend([
+            "command(gh issue comment)",
+            "command(gh pr comment)",
+            "command(gh pr edit)",
+            "command(gh pr checks)",
+        ])
     if spec.needs_write:
         grants.extend([
             "command(git branch)",

@@ -13,33 +13,41 @@ from dispatch_events import (  # noqa: E402
     build_conversation_title,
     collect_pending_dispatches,
     launch_antigravity_conversation,
+    select_stage1_pr_reviewers,
 )
 from route_comment_event import (  # noqa: E402
     DispatchTarget,
+    StructuredVerdict,
     count_trailing_agent_handoffs,
     extract_mentioned_agents,
     format_agent_signature,
+    format_verdict_marker,
+    parse_verdict_marker,
     route_comment_event,
 )
-from tinyteam_config import TinyTeamConfig  # noqa: E402
+from tinyteam_config import PrReviewConfig, TinyTeamConfig  # noqa: E402
+from tinyteam_roles import AgentRole, ReviewVerdict, TypeLabel  # noqa: E402
 
 
 class EventRoutingTest(unittest.TestCase):
     """Tests /<role> & /tt <role> parsing, PR handoffs, anti-looping, and prompt-injection safety."""
 
     def test_extracts_slash_and_tt_slash_commands_ignoring_headers_paths_and_at_mentions(self) -> None:
-        """Parses /triager, /tt pm, and /tt-ux-qa while ignoring headers, @-mentions, paths, and fenced code."""
+        """Parses /staff, /triager, /tt pm, and /tt-ux-qa while ignoring headers, @-mentions, paths, and fenced code."""
         body = (
-            format_agent_signature("developer")
-            + "\nPR is ready!\n/triager and /tt pm please review this PR (ignore `/dev/null` and @tt-code-qa).\n"
+            format_agent_signature(AgentRole.DEVELOPER)
+            + "\nPR is ready!\n/staff /triager and /tt pm please review this PR (ignore `/dev/null` and @tt-code-qa).\n"
             + "```bash\n/code-qa should be ignored\n```\n"
             + "<!-- tinyteam-telemetry -->\n/ux-qa ignored in telemetry\n"
         )
-        self.assertEqual(extract_mentioned_agents(body), ["triager", "pm"])
+        self.assertEqual(
+            extract_mentioned_agents(body),
+            [AgentRole.STAFF, AgentRole.TRIAGER, AgentRole.PM],
+        )
 
     def test_triager_handoff_to_developer_works_on_owner_issue_but_blocks_team_tuner_and_strangers(self) -> None:
         """Triager can hand off normal owner issues to developer, but NEVER team_tuner or stranger issues."""
-        handoff_body = format_agent_signature("triager") + "\nApproved! /developer ready to implement."
+        handoff_body = format_agent_signature(AgentRole.TRIAGER) + "\nApproved! /developer ready to implement."
 
         ok_targets = route_comment_event(
             issue_number=11,
@@ -50,7 +58,7 @@ class EventRoutingTest(unittest.TestCase):
             issue_labels=["scope:current", "state:approved"],
             repository_owner="ravisvi",
         )
-        self.assertEqual([t.agent for t in ok_targets], ["developer"])
+        self.assertEqual([t.agent for t in ok_targets], [AgentRole.DEVELOPER])
 
         blocked_tuner = route_comment_event(
             issue_number=12,
@@ -74,8 +82,8 @@ class EventRoutingTest(unittest.TestCase):
         )
         self.assertEqual(blocked_stranger_comment, [])
 
-    def test_owner_can_tag_pm_or_developer_on_pr_and_dispatcher_detects_new_issues(self) -> None:
-        """Owner comments trigger tagged agents on PRs; new issues trigger triager once."""
+    def test_owner_can_tag_pm_or_staff_on_pr_while_triager_never_reviews_prs(self) -> None:
+        """PRs route to staff/pm (never triager); new issues route to triager once."""
         threads = [
             {
                 "number": 11,
@@ -89,7 +97,7 @@ class EventRoutingTest(unittest.TestCase):
                 "number": 10,
                 "title": "PR #10",
                 "isPullRequest": True,
-                "body": format_agent_signature("developer") + "\n/triager /pm please review.",
+                "body": format_agent_signature(AgentRole.DEVELOPER) + "\n/staff /triager /pm please review.",
                 "author": {"login": "ravisvi"},
                 "labels": [{"name": "agent:developer"}],
                 "comments": [
@@ -103,14 +111,59 @@ class EventRoutingTest(unittest.TestCase):
         ]
         pending = collect_pending_dispatches(threads, "ravisvi", processed_ids=set())
         pairs = [(key, target.agent, target.issue_number) for key, target in pending]
-        self.assertIn(("issue-open:11", "triager", 11), pairs)
-        self.assertIn(("pr-body:10:triager", "triager", 10), pairs)
+        self.assertIn(("issue-open:11", AgentRole.TRIAGER, 11), pairs)
+        self.assertIn(("pr-body:10:staff", AgentRole.STAFF, 10), pairs)
+        # Triager explicitly never does PR reviews even if tagged on a PR.
+        self.assertFalse(any(agent == AgentRole.TRIAGER and num == 10 for _, agent, num in pairs))
         # Coalesced: PR body + comment both targeting pm on PR #10 launch ONCE, absorbing pr-body key.
-        pm_entries = [(key, target) for key, target in pending if target.agent == "pm" and target.issue_number == 10]
+        pm_entries = [(key, target) for key, target in pending if target.agent == AgentRole.PM and target.issue_number == 10]
         self.assertEqual(len(pm_entries), 1)
         self.assertEqual(pm_entries[0][0], "comment:c-101:pm")
         self.assertIn("pr-body:10:pm", pm_entries[0][1].absorbed_event_keys)
         self.assertEqual(pm_entries[0][1].issue_title, "PR #10")
+
+    def test_structured_verdict_marker_roundtrip_and_stage1_conditional_routing(self) -> None:
+        """Commit-bound verdict markers roundtrip cleanly and Stage 1 skips pm/ux_qa on non-UI work."""
+        marker = format_verdict_marker(AgentRole.STAFF, "abc1234", ReviewVerdict.LGTM)
+        parsed = parse_verdict_marker(f"{format_agent_signature(AgentRole.STAFF)}\n{marker}\nVerdict: LGTM")
+        self.assertEqual(parsed, StructuredVerdict(AgentRole.STAFF, "abc1234", ReviewVerdict.LGTM))
+        self.assertIsNone(parse_verdict_marker("<!-- tinyteam-verdict:{bad json} -->"))
+        self.assertIsNone(parse_verdict_marker(f"```markdown\n{marker}\n```"))
+
+        # TinyTeam-style config: pm_on_user_facing=False, ux_qa_paths=[] -> skip both completely!
+        headless_cfg = PrReviewConfig(pm_on_user_facing=False, pm_paths=(), ux_qa_paths=(), code_qa_on_pr_paths=())
+        self.assertEqual(
+            select_stage1_pr_reviewers(["scripts/dispatch_events.py"], [TypeLabel.FEATURE_REQUEST], headless_cfg),
+            [],
+        )
+
+        # Label-based PM fallback when pm_on_user_facing=True and pm_paths is empty.
+        label_fallback_cfg = PrReviewConfig(pm_on_user_facing=True, pm_paths=(), ux_qa_paths=(), code_qa_on_pr_paths=())
+        self.assertEqual(
+            select_stage1_pr_reviewers(["src/feature.py"], [TypeLabel.FEATURE_REQUEST], label_fallback_cfg),
+            [AgentRole.PM],
+        )
+        self.assertEqual(
+            select_stage1_pr_reviewers(["src/fix.py"], [TypeLabel.BUG], label_fallback_cfg),
+            [],
+        )
+
+        # App config with UI paths: backend PR skips both; UI PR routes pm + ux_qa.
+        app_cfg = PrReviewConfig(
+            pm_on_user_facing=True,
+            pm_paths=("**/ui/**", "docs/PRD.md"),
+            ux_qa_paths=("**/ui/**", "**/snapshots/**"),
+            code_qa_on_pr_paths=("**/security/**",),
+        )
+        self.assertEqual(select_stage1_pr_reviewers(["app/data/Repo.kt"], [TypeLabel.BUG], app_cfg), [])
+        self.assertEqual(
+            select_stage1_pr_reviewers(["app/ui/HomeScreen.kt"], [TypeLabel.BUG], app_cfg),
+            [AgentRole.PM, AgentRole.UX_QA],
+        )
+        self.assertEqual(
+            select_stage1_pr_reviewers(["app/security/KeyStore.kt"], [TypeLabel.BUG], app_cfg),
+            [AgentRole.CODE_QA],
+        )
 
     def test_max_handoffs_per_thread_breaks_agent_loops_and_resets_after_human_comment(self) -> None:
         """Halts chained agent handoffs once max_handoffs_per_thread is reached until a human replies."""

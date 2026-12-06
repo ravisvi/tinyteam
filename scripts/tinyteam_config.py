@@ -10,7 +10,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from tinyteam_roles import AutonomyMode
+from tinyteam_roles import AutonomyMode, ScopeLabel, UpstreamMode
 
 
 DEFAULT_MAX_FILES: int = 6
@@ -24,6 +24,10 @@ VALID_AUTONOMY_MODES: Tuple[AutonomyMode, ...] = (
     AutonomyMode.SUPERVISED,
     AutonomyMode.AUTO_ITERATE,
     AutonomyMode.AUTONOMOUS,
+)
+VALID_UPSTREAM_MODES: Tuple[UpstreamMode, ...] = (
+    UpstreamMode.ISSUE,
+    UpstreamMode.ISSUE_AND_DRAFT_PR,
 )
 
 
@@ -153,8 +157,8 @@ class TinyTeamConfig:
     screenshots_golden_dir: str
     screenshots_actual_dir: str
     screenshots_diff_dir: str
-    active_scope_label: str = "scope:current"
-    backlog_scope_label: str = "scope:backlog"
+    active_scope_label: str = ScopeLabel.CURRENT
+    backlog_scope_label: str = ScopeLabel.BACKLOG
     security: SecurityConfig = field(default_factory=SecurityConfig)
     autonomy: AutonomyConfig = field(default_factory=AutonomyConfig)
     pr_review: PrReviewConfig = field(default_factory=PrReviewConfig)
@@ -168,7 +172,7 @@ class TinyTeamConfig:
     max_tokens_per_run: int = DEFAULT_MAX_TOKENS_PER_RUN
     upstream_feedback_enabled: bool = False
     upstream_target_repo: str = "ravisvi/tinyteam"
-    upstream_mode: str = "issue"
+    upstream_mode: str = UpstreamMode.ISSUE
 
 
 def _parse_scalar(raw_value: str) -> Any:
@@ -470,8 +474,8 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         screenshots_golden_dir=str(commands.get("screenshots_golden_dir", "")).strip(),
         screenshots_actual_dir=str(commands.get("screenshots_actual_dir", "")).strip(),
         screenshots_diff_dir=str(commands.get("screenshots_diff_dir", "build/reports/ui-diffs")).strip(),
-        active_scope_label=str(scopes.get("active_label", "scope:current")).strip(),
-        backlog_scope_label=str(scopes.get("backlog_label", "scope:backlog")).strip(),
+        active_scope_label=str(scopes.get("active_label", ScopeLabel.CURRENT)).strip(),
+        backlog_scope_label=str(scopes.get("backlog_label", ScopeLabel.BACKLOG)).strip(),
         security=security,
         autonomy=_parse_autonomy(raw.get("autonomy", {})),
         pr_review=_parse_pr_review(raw.get("pr_review", {})),
@@ -485,7 +489,7 @@ def load_config(config_path: Path) -> TinyTeamConfig:
         max_tokens_per_run=int(budgets.get("max_tokens_per_run", DEFAULT_MAX_TOKENS_PER_RUN)),
         upstream_feedback_enabled=bool(upstream.get("enabled", False)),
         upstream_target_repo=str(upstream.get("target_repo", "ravisvi/tinyteam")).strip(),
-        upstream_mode=str(upstream.get("mode", "issue")).strip(),
+        upstream_mode=str(upstream.get("mode", UpstreamMode.ISSUE)).strip(),
     )
     validate_config(config)
     return config
@@ -517,8 +521,8 @@ def validate_config(config: TinyTeamConfig) -> None:
         _validate_cron_expression(role, expr)
     if config.monthly_budget_usd < 0.0:
         raise ValueError("token_budgets.monthly_budget_usd must be >= 0.0")
-    if config.upstream_mode not in ("issue", "issue_and_draft_pr"):
-        raise ValueError("upstream_feedback.mode must be 'issue' or 'issue_and_draft_pr'")
+    if config.upstream_mode not in VALID_UPSTREAM_MODES:
+        raise ValueError(f"upstream_feedback.mode must be one of {', '.join(VALID_UPSTREAM_MODES)}")
 
 
 def main(argv: Optional[List[str]] = None) -> int:

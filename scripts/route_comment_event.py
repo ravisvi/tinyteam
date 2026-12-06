@@ -12,11 +12,20 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from tinyteam_config import load_config
-from tinyteam_roles import ROLE_ALIASES, AgentRole
+from tinyteam_roles import (
+    ROLE_ALIASES,
+    SENSITIVE_ISSUE_LABELS,
+    AgentRole,
+    ReviewVerdict,
+    ScopeLabel,
+    TriggerSource,
+    normalize_role,
+)
 
 
 ROLE_BANNERS: Dict[AgentRole, str] = {
     AgentRole.TRIAGER: "🧭 Triager (`/triager`)",
+    AgentRole.STAFF: "🏛️ Staff (`/staff`)",
     AgentRole.DEVELOPER: "🛠️ Developer (`/developer`)",
     AgentRole.PM: "📋 PM (`/pm`)",
     AgentRole.CODE_QA: "🔍 Code QA (`/code-qa`)",
@@ -27,19 +36,30 @@ ROLE_BANNERS: Dict[AgentRole, str] = {
 # Matches `/role`, `/tt role`, or `/tt-role` outside paths, URLs, backticks, and fenced code.
 MENTION_PATTERN = re.compile(
     r"(?:(?<=^)|(?<=[\s(\[]))/(?:tt[\s-]+)?"
-    r"(?P<role>code[-_]qa|ux[-_]qa|team[-_]tuner|triager|developer|dev|pm)\b",
+    r"(?P<role>code[-_]qa|ux[-_]qa|team[-_]tuner|staff[-_]eng|staff|triager|developer|dev|pm)\b",
     re.IGNORECASE,
 )
 
 SIGNATURE_MARKER = re.compile(r"<!--\s*tinyteam-agent:(?P<agent>[a-z_]+)\s*-->", re.IGNORECASE)
-TELEMETRY_SPLIT = "<!-- tinyteam-telemetry -->"
-SENSITIVE_LABELS: Tuple[str, ...] = (
-    "agent:team-tuner",
-    "agent:retro",
-    "type:harness-feedback",
-    "type:team-tuning",
-)
+VERDICT_MARKER_PATTERN = re.compile(r"<!--\s*tinyteam-verdict:(?P<payload>\{.*?\})\s*-->", re.IGNORECASE)
+TELEMETRY_SPLIT: str = "<!-- tinyteam-telemetry -->"
+SENSITIVE_LABELS: Tuple[str, ...] = SENSITIVE_ISSUE_LABELS
 DEFAULT_MAX_HANDOFFS_PER_THREAD: int = 4
+
+
+@dataclass(frozen=True)
+class StructuredVerdict:
+    """Commit-bound structured verdict parsed from a TinyTeam review comment.
+
+    Args:
+        agent: Canonical :class:`AgentRole` that authored the verdict.
+        sha: Git commit SHA (``headRefOid``) that the verdict applies to.
+        verdict: Structured :class:`ReviewVerdict` value.
+    """
+
+    agent: AgentRole
+    sha: str
+    verdict: ReviewVerdict
 
 
 @dataclass(frozen=True)
@@ -47,14 +67,15 @@ class DispatchTarget:
     """Single authorized agent invocation derived from a GitHub issue or comment event.
 
     Args:
-        agent: Canonical TinyTeam role name (e.g., ``triager``, ``pm``, ``developer``).
+        agent: Canonical TinyTeam :class:`AgentRole` (e.g., ``triager``, ``staff``, ``developer``).
         issue_number: GitHub issue or pull request number.
         is_pull_request: True when the event occurred on a Pull Request.
-        trigger: Trigger source (``issue_opened``, ``comment_mention``, ``handoff``, or ``direct_launch``).
+        trigger: Canonical :class:`TriggerSource` describing what woke the agent.
         actor: GitHub login that authored the triggering issue or comment.
         instruction: Sanitized directive text for the agent to act on.
         issue_title: Optional GitHub issue or PR title for descriptive sidebar conversation titles.
         absorbed_event_keys: Additional deduplicated event keys merged into this single dispatch.
+        head_sha: Optional PR head commit SHA bound to this dispatch.
     """
 
     agent: str
@@ -65,6 +86,7 @@ class DispatchTarget:
     instruction: str
     issue_title: str = ""
     absorbed_event_keys: Tuple[str, ...] = ()
+    head_sha: str = ""
 
 
 def strip_non_directive_sections(body: str) -> str:
@@ -89,8 +111,8 @@ def strip_non_directive_sections(body: str) -> str:
     return "\n".join(lines)
 
 
-def detect_sender_agent(body: str) -> Optional[str]:
-    """Return the canonical TinyTeam agent name if ``body`` carries a TinyTeam signature comment.
+def detect_sender_agent(body: str) -> Optional[AgentRole]:
+    """Return the canonical :class:`AgentRole` if ``body`` carries a TinyTeam signature comment.
 
     Args:
         body: Raw GitHub comment body.
@@ -98,21 +120,57 @@ def detect_sender_agent(body: str) -> Optional[str]:
     match = SIGNATURE_MARKER.search(body)
     if not match:
         return None
-    raw = match.group("agent").lower()
-    return ROLE_ALIASES.get(raw, raw)
+    return normalize_role(match.group("agent"))
 
 
-def extract_mentioned_agents(body: str) -> List[str]:
-    """Extract ordered, deduplicated canonical agent names tagged via ``@tt-<role>`` or ``/<role>``.
+def format_verdict_marker(agent: AgentRole, sha: str, verdict: ReviewVerdict) -> str:
+    """Format a machine-parseable commit-bound HTML verdict marker for PR reviews.
+
+    Args:
+        agent: Reviewing :class:`AgentRole`.
+        sha: PR head commit SHA (``headRefOid``) reviewed.
+        verdict: Structured :class:`ReviewVerdict`.
+    """
+    payload = json.dumps(
+        {"agent": agent.value, "sha": sha.strip(), "verdict": verdict.value},
+        separators=(",", ":"),
+    )
+    return f"<!-- tinyteam-verdict:{payload} -->"
+
+
+def parse_verdict_marker(body: str) -> Optional[StructuredVerdict]:
+    """Extract a commit-bound :class:`StructuredVerdict` from ``body`` outside fenced code blocks.
+
+    Args:
+        body: Raw GitHub PR comment body.
+    """
+    directive_text = strip_non_directive_sections(body)
+    match = VERDICT_MARKER_PATTERN.search(directive_text)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group("payload"))
+        role = normalize_role(str(data.get("agent", "")))
+        verdict = ReviewVerdict(str(data.get("verdict", "")).upper())
+        sha = str(data.get("sha", "")).strip()
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+    if role is None or not sha:
+        return None
+    return StructuredVerdict(agent=role, sha=sha, verdict=verdict)
+
+
+def extract_mentioned_agents(body: str) -> List[AgentRole]:
+    """Extract ordered, deduplicated canonical :class:`AgentRole` values tagged via ``/<role>``.
 
     Args:
         body: Raw GitHub comment or PR body text.
     """
     directive_text = strip_non_directive_sections(body)
     sender = detect_sender_agent(body)
-    found: List[str] = []
+    found: List[AgentRole] = []
     for match in MENTION_PATTERN.finditer(directive_text):
-        canonical = ROLE_ALIASES.get(match.group("role").lower())
+        canonical = normalize_role(match.group("role"))
         if canonical and canonical != sender and canonical not in found:
             found.append(canonical)
     return found
@@ -129,7 +187,7 @@ def count_trailing_agent_handoffs(comment_bodies: Sequence[str], round_based: bo
         comment_bodies: Chronological sequence of comment bodies in the issue/PR thread.
         round_based: When True, collapse parallel distinct reviewer replies into one round.
     """
-    trailing_senders: List[str] = []
+    trailing_senders: List[AgentRole] = []
     for body in reversed(comment_bodies):
         sender = detect_sender_agent(body)
         if sender is not None:
@@ -140,7 +198,7 @@ def count_trailing_agent_handoffs(comment_bodies: Sequence[str], round_based: bo
         return len(trailing_senders)
     trailing_senders.reverse()
     rounds = 0
-    active_reviewers: set[str] = set()
+    active_reviewers: set[AgentRole] = set()
     for sender in trailing_senders:
         if sender == AgentRole.DEVELOPER:
             rounds += 1
@@ -179,7 +237,7 @@ def route_comment_event(
         issue_labels: Labels currently attached to the issue/PR.
         repository_owner: Repository owner GitHub login.
         trusted_bot_actors: Bot logins permitted for internal agent-to-agent handoffs.
-        prior_agent_handoffs: Count of consecutive agent comments since the last human message.
+        prior_agent_handoffs: Count of consecutive agent handoff rounds since the last human message.
         max_handoffs_per_thread: Configured ``security.max_handoffs_per_thread`` loop breaker.
         owner_only_comment_triggers: Configured ``security.owner_only_comment_triggers`` guard.
         require_owner_approval_for_tuner_and_external: Configured owner gate for tuner/external issues.
@@ -208,10 +266,13 @@ def route_comment_event(
     is_sensitive_issue = any(lbl in SENSITIVE_LABELS for lbl in issue_labels)
     is_external_issue = issue_author.lower() != owner_lc
     instruction = strip_non_directive_sections(comment_body).strip()
-    trigger = "handoff" if sender_agent else "comment_mention"
+    trigger = TriggerSource.HANDOFF if sender_agent else TriggerSource.COMMENT_MENTION
 
     targets: List[DispatchTarget] = []
     for agent in mentioned:
+        # Role separation: triager handles issue intake only and never performs PR/code reviews.
+        if is_pull_request and agent == AgentRole.TRIAGER:
+            continue
         # Prompt-injection guard: developer NEVER auto-runs on team_tuner, team-tuning, or external
         # issues via an agent handoff; only a direct human comment from repository_owner can dispatch it.
         if (
@@ -221,7 +282,11 @@ def route_comment_event(
         ):
             if not (is_owner_comment and sender_agent is None):
                 continue
-        if agent == AgentRole.DEVELOPER and "scope:backlog" in issue_labels and not (is_owner_comment and sender_agent is None):
+        if (
+            agent == AgentRole.DEVELOPER
+            and ScopeLabel.BACKLOG in issue_labels
+            and not (is_owner_comment and sender_agent is None)
+        ):
             continue
         targets.append(
             DispatchTarget(
