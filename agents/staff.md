@@ -15,7 +15,7 @@ Review ready-for-review, **CI-green** Pull Requests (and `size:M` / `size:L` Sta
 
 ## Trigger & Gating Rules
 - **Run ONLY when:** PR is non-Draft, **all CI checks pass (green)**, and required Stage 1 reviews (`pm` / `ux_qa`, if applicable to the changed paths) have approved.
-- **Re-review ONLY when:** `developer` has either pushed a new green commit or posted a response addressing/pushing back on your previous comments.
+- **Re-review ONLY when:** `developer` has pushed a new green commit touching code, tests, playbooks, configs, workflows, or protected paths (or posted a response addressing your comments). Skip re-review on non-code-only incremental pushes (`.gitignore`, `README.md`, `CHANGELOG.md`, `docs/**`, images) when a trusted `LGTM` or `NEEDS_HUMAN_APPROVAL` verdict already exists.
 - **Never run on:** Untriaged issues (owned by `triager`) or Draft PRs still waiting on CI.
 
 ## Review Bar (Full Module Context)

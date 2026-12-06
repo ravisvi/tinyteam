@@ -57,6 +57,7 @@ from work_eligibility import (
     SCHEDULED_SWEEP_ROLES,
     check_sweep_role_eligibility,
     extract_watermarks_from_threads,
+    fetch_compare_changed_files,
     list_changed_files_since,
 )
 
@@ -519,6 +520,7 @@ def collect_pending_dispatches(
     security: Optional[SecurityConfig] = None,
     config: Optional[TinyTeamConfig] = None,
     recent_pr_dispatches: Optional[Dict[str, str]] = None,
+    changed_files_between: Optional[Callable[[str, str], Optional[Sequence[str]]]] = None,
 ) -> List[Tuple[str, DispatchTarget]]:
     """Scan open issues and PRs for untriaged issues, fast-tracked owner issues, PR state transitions, and ``/<role>`` mentions.
 
@@ -529,6 +531,7 @@ def collect_pending_dispatches(
         security: Optional :class:`SecurityConfig` enforcing handoff caps and comment guards.
         config: Optional :class:`TinyTeamConfig` enabling autonomy state machine & owner fast-track.
         recent_pr_dispatches: Optional persisted ``<agent>:<pr> -> head_sha`` map for cross-poll dedup.
+        changed_files_between: Optional compare callback ``(base_sha, head_sha) -> files`` for non-code skip checks.
     """
     sec = security or (config.security if config else SecurityConfig())
     pr_dedup = recent_pr_dispatches or {}
@@ -543,7 +546,14 @@ def collect_pending_dispatches(
             raw_dispatches.extend(_collect_issue_open_dispatches(item, labels, repo_owner, processed_ids, config))
         else:
             if config is not None:
-                for key, target in evaluate_pr_state_machine(item, repo_owner, config, processed_ids=processed_ids):
+                pr_events = evaluate_pr_state_machine(
+                    item,
+                    repo_owner,
+                    config,
+                    processed_ids=processed_ids,
+                    changed_files_between=changed_files_between,
+                )
+                for key, target in pr_events:
                     if key not in processed_ids and not _is_duplicate_pr_handoff(target, head_sha, pr_dedup):
                         raw_dispatches.append((key, target))
             raw_dispatches.extend(
@@ -848,6 +858,23 @@ def collect_scheduled_sweeps(
     return eligible
 
 
+def _build_compare_cache(repo: str) -> Callable[[str, str], Optional[List[str]]]:
+    """Build a per-poll memoized GitHub commit-range compare callback for ``repo``.
+
+    Args:
+        repo: GitHub ``owner/repo`` slug.
+    """
+    cache: Dict[Tuple[str, str], Optional[List[str]]] = {}
+
+    def _lookup(base_sha: str, head_sha: str) -> Optional[List[str]]:
+        key = (base_sha, head_sha)
+        if key not in cache:
+            cache[key] = fetch_compare_changed_files(repo, base_sha, head_sha)
+        return cache[key]
+
+    return _lookup
+
+
 def check_role_has_work(
     role: AgentRole,
     repo_root: Path,
@@ -855,6 +882,7 @@ def check_role_has_work(
     threads: Sequence[Dict[str, Any]],
     owner: str,
     state: Dict[str, Any],
+    changed_files_between: Optional[Callable[[str, str], Optional[Sequence[str]]]] = None,
 ) -> EligibilityResult:
     """Deterministically verify whether ``role`` has real work before waking an LLM (0 tokens).
 
@@ -865,6 +893,7 @@ def check_role_has_work(
         threads: Open GitHub issues and PRs.
         owner: Repository owner GitHub login.
         state: Loaded dispatcher state dictionary.
+        changed_files_between: Optional compare callback ``(base_sha, head_sha) -> files``.
     """
     watermarks = extract_watermarks_from_threads(threads, state.get("watermarks"))
     processed = set(state.get("processed_ids", []))
@@ -876,6 +905,7 @@ def check_role_has_work(
         security=config.security,
         config=config,
         recent_pr_dispatches=pr_dedup,
+        changed_files_between=changed_files_between,
     )
     role_events = [t for _, t in pending if t.agent == role]
     if role_events:
@@ -899,6 +929,7 @@ def build_dispatch_plan(
     state: Dict[str, Any],
     include_scheduled: bool = False,
     sweep_threads: Optional[Sequence[Dict[str, Any]]] = None,
+    changed_files_between: Optional[Callable[[str, str], Optional[Sequence[str]]]] = None,
 ) -> Tuple[List[Tuple[str, DispatchTarget]], List[Dict[str, Any]], Dict[str, str]]:
     """Build a deterministic 0-token execution plan for Cloud Triggers or local dispatchers.
 
@@ -910,6 +941,7 @@ def build_dispatch_plan(
         state: Loaded dispatcher state dictionary.
         include_scheduled: When True, also evaluate periodic sweep roles against watermarks.
         sweep_threads: Optional combined open + recent-closed threads passed to periodic sweep checks.
+        changed_files_between: Optional compare callback ``(base_sha, head_sha) -> files``.
     """
     processed_set: Set[str] = set(state.get("processed_ids", []))
     pr_dedup: Dict[str, str] = dict(state.get("recent_pr_dispatches", {}))
@@ -921,6 +953,7 @@ def build_dispatch_plan(
         security=config.security,
         config=config,
         recent_pr_dispatches=pr_dedup,
+        changed_files_between=changed_files_between,
     )
     sweep_source = sweep_threads if sweep_threads is not None else threads
     sweeps = collect_scheduled_sweeps(repo_root, config, sweep_source, watermarks) if include_scheduled else []
@@ -967,6 +1000,7 @@ def _run_serialized_poll(
             state,
             include_scheduled=include_sched,
             sweep_threads=sweep_threads,
+            changed_files_between=_build_compare_cache(repo),
         )
         output_events = []
         for key, target in pending:
@@ -1036,7 +1070,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             repo = detect_repo_slug(repo_root)
             owner = repo.split("/", 1)[0]
             state = load_dispatcher_state(repo_root / ".tinyteam-metrics" / "dispatcher_state.json")
-            elig = check_role_has_work(role, repo_root, config, fetch_open_threads(repo), owner, state)
+            elig = check_role_has_work(
+                role,
+                repo_root,
+                config,
+                fetch_open_threads(repo),
+                owner,
+                state,
+                changed_files_between=_build_compare_cache(repo),
+            )
             if not elig.should_run:
                 print(json.dumps({"skipped": True, **asdict(elig)}))
                 return 0

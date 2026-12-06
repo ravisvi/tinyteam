@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from route_comment_event import detect_sender_agent
 from tinyteam_config import TinyTeamConfig, filter_production_files, matches_any_glob
@@ -17,6 +17,7 @@ from tinyteam_roles import (
     AgentRole,
     CheckConclusion,
     CheckStatus,
+    CompareStatus,
     HumanLabel,
     IssueState,
     PASSING_CHECK_CONCLUSIONS,
@@ -27,6 +28,11 @@ from tinyteam_roles import (
 WATERMARK_MARKER_PATTERN = re.compile(
     r"<!--\s*tinyteam-watermarks:(?P<payload>\{.*?\})\s*-->",
     re.IGNORECASE,
+)
+MAX_COMPARE_FILES: int = 300
+CARRY_FORWARD_COMPARE_STATUSES: Tuple[CompareStatus, ...] = (
+    CompareStatus.AHEAD,
+    CompareStatus.IDENTICAL,
 )
 DEFAULT_NON_CODE_EXCLUDE_GLOBS: Sequence[str] = (
     "docs/**",
@@ -144,6 +150,56 @@ def list_changed_files_since(repo_root: Path, base_sha: str, target_ref: str = "
     if proc.returncode != 0:
         return None
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def _extract_compare_paths(data: Any) -> Optional[List[str]]:
+    """Extract deduplicated file and rename-source paths from a Compare API JSON payload.
+
+    Args:
+        data: Parsed JSON value returned by GitHub Compare API.
+    """
+    if not isinstance(data, dict):
+        return None
+    if str(data.get("status", "")).lower() not in CARRY_FORWARD_COMPARE_STATUSES:
+        return None
+    files = data.get("files")
+    if not isinstance(files, list) or len(files) >= MAX_COMPARE_FILES:
+        return None
+    paths = [
+        str(entry.get(field) or "").strip()
+        for entry in files
+        if isinstance(entry, dict)
+        for field in ("filename", "previous_filename")
+        if str(entry.get(field) or "").strip()
+    ]
+    return list(dict.fromkeys(paths))
+
+
+def fetch_compare_changed_files(repo: str, base_sha: str, head_sha: str) -> Optional[List[str]]:
+    """Fetch changed file paths (and rename sources) for ``base_sha...head_sha``, failing closed.
+
+    Args:
+        repo: GitHub ``owner/repo`` slug.
+        base_sha: Prior commit SHA that already has a review verdict.
+        head_sha: Current PR head commit SHA (``headRefOid``).
+    """
+    if not repo or not base_sha or not head_sha:
+        return None
+    if base_sha == head_sha:
+        return []
+    proc = subprocess.run(
+        ["gh", "api", f"repos/{repo}/compare/{base_sha}...{head_sha}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None
+    return _extract_compare_paths(data)
 
 
 def are_pr_checks_green(pr: Dict[str, Any]) -> bool:

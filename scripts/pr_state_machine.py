@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from route_comment_event import (
     DispatchTarget,
+    StructuredVerdict,
     count_trailing_agent_handoffs,
     detect_sender_agent,
     extract_mentioned_agents,
@@ -34,6 +35,25 @@ from work_eligibility import are_pr_checks_green, parse_iso_utc
 
 USER_FACING_TYPE_LABELS: Tuple[TypeLabel, ...] = (TypeLabel.FEATURE_REQUEST, TypeLabel.UX)
 PASSING_REVIEW_VERDICTS: Tuple[ReviewVerdict, ...] = (ReviewVerdict.APPROVE, ReviewVerdict.LGTM)
+CARRY_FORWARD_STAFF_VERDICTS: Tuple[ReviewVerdict, ...] = (
+    ReviewVerdict.LGTM,
+    ReviewVerdict.NEEDS_HUMAN_APPROVAL,
+)
+NON_CODE_RE_REVIEW_GLOBS: Tuple[str, ...] = (
+    ".gitignore",
+    ".gitattributes",
+    ".editorconfig",
+    "LICENSE",
+    "LICENSE.*",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/**",
+    "**/*.png",
+    "**/*.jpg",
+    "**/*.jpeg",
+    "**/*.svg",
+    "**/*.gif",
+)
 DEFAULT_TRUSTED_BOT_ACTORS: Tuple[str, ...] = ("github-actions[bot]", "tinyteam-bot")
 MAX_CHAINED_STEPS_PER_TRIGGER: int = 3
 HANDOFF_ROUNDS_PER_REVIEW_CYCLE: int = 2
@@ -155,6 +175,77 @@ def collect_verdicts_for_sha(
         if parsed and parsed.sha == head_sha and detect_sender_agent(body) == parsed.agent:
             verdicts[parsed.agent] = (idx, parsed.verdict)
     return verdicts
+
+
+def is_non_code_only_change(changed_files: Sequence[str], protected_paths: Sequence[str] = ()) -> bool:
+    """Return True when every file in ``changed_files`` is passive non-code and not protected.
+
+    Args:
+        changed_files: Repo-relative file paths changed between two PR commits.
+        protected_paths: Glob patterns that must always force a fresh ``staff`` re-review.
+    """
+    for path in changed_files:
+        if protected_paths and matches_any_glob(path, protected_paths):
+            return False
+        if not matches_any_glob(path, NON_CODE_RE_REVIEW_GLOBS):
+            return False
+    return True
+
+
+def find_latest_prior_verdict(
+    comments: Sequence[Dict[str, Any]],
+    role: AgentRole,
+    head_sha: str,
+    repo_owner: str,
+    trusted_bot_actors: Sequence[str] = DEFAULT_TRUSTED_BOT_ACTORS,
+) -> Optional[Tuple[int, StructuredVerdict]]:
+    """Find the newest trusted ``role`` verdict comment targeting an earlier SHA than ``head_sha``.
+
+    Args:
+        comments: Chronological PR comment dicts.
+        role: Reviewer :class:`AgentRole` to inspect (e.g., ``AgentRole.STAFF``).
+        head_sha: Current PR head commit SHA (excluded so prior commits are matched).
+        repo_owner: Repository owner GitHub login.
+        trusted_bot_actors: Authorized bot logins permitted to emit agent verdicts.
+    """
+    for idx in range(len(comments) - 1, -1, -1):
+        author = str(comments[idx].get("author", {}).get("login", ""))
+        body = str(comments[idx].get("body", ""))
+        if not is_trusted_agent_actor(author, repo_owner, trusted_bot_actors):
+            continue
+        parsed = parse_verdict_marker(body)
+        if parsed and parsed.agent == role and detect_sender_agent(body) == role and parsed.sha != head_sha:
+            return idx, parsed
+    return None
+
+
+def resolve_effective_staff_verdict(
+    comments: Sequence[Dict[str, Any]],
+    head_sha: str,
+    repo_owner: str,
+    config: TinyTeamConfig,
+    changed_files_between: Optional[Callable[[str, str], Optional[Sequence[str]]]] = None,
+) -> Optional[Tuple[int, ReviewVerdict]]:
+    """Carry forward a prior ``staff`` verdict when the incremental push touched only non-code files.
+
+    Args:
+        comments: Chronological PR comment dicts.
+        head_sha: Current PR head commit SHA (``headRefOid``).
+        repo_owner: Repository owner GitHub login.
+        config: Loaded :class:`TinyTeamConfig`.
+        changed_files_between: Callback returning changed paths between ``(base_sha, head_sha)``, or ``None``.
+    """
+    if changed_files_between is None:
+        return None
+    prior = find_latest_prior_verdict(comments, AgentRole.STAFF, head_sha, repo_owner)
+    if prior is None or prior[1].verdict not in CARRY_FORWARD_STAFF_VERDICTS:
+        return None
+    delta = changed_files_between(prior[1].sha, head_sha)
+    if delta is None:
+        return None
+    if is_non_code_only_change(delta, config.security.protected_paths):
+        return prior[0], prior[1].verdict
+    return None
 
 
 def _latest_developer_comment(comments: Sequence[Dict[str, Any]]) -> Tuple[int, Optional[datetime]]:
@@ -484,6 +575,7 @@ def evaluate_pr_state_machine(
     repo_owner: str,
     config: TinyTeamConfig,
     processed_ids: Optional[Set[str]] = None,
+    changed_files_between: Optional[Callable[[str, str], Optional[Sequence[str]]]] = None,
 ) -> List[Tuple[str, DispatchTarget]]:
     """Evaluate deterministic Stage 1 -> Stage 2 (`staff`) -> Stage 3 (`developer` merge) transitions.
 
@@ -492,6 +584,7 @@ def evaluate_pr_state_machine(
         repo_owner: Repository owner GitHub login.
         config: Loaded :class:`TinyTeamConfig`.
         processed_ids: Optional set of already-processed event keys.
+        changed_files_between: Optional callback returning changed paths between ``(base_sha, head_sha)``, or ``None``.
     """
     owner_signals = detect_owner_pr_signals(pr, repo_owner, processed_ids=processed_ids)
     if owner_signals or bool(pr.get("isDraft", False)):
@@ -504,6 +597,12 @@ def evaluate_pr_state_machine(
     changed_files, net_loc = extract_pr_changed_files(pr)
     prod_loc = extract_pr_production_loc(pr, config.security.pr_limit_exclude_globs)
     verdicts = collect_verdicts_for_sha(comments, head_sha, repo_owner)
+    if AgentRole.STAFF not in verdicts:
+        carried = resolve_effective_staff_verdict(
+            comments, head_sha, repo_owner, config, changed_files_between=changed_files_between
+        )
+        if carried is not None:
+            verdicts[AgentRole.STAFF] = carried
     last_dev_idx, _ = _latest_developer_comment(comments)
 
     revision = _revision_dispatch(pr, verdicts, last_dev_idx, config)
