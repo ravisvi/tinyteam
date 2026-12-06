@@ -16,6 +16,7 @@ from tinyteam_config import (  # noqa: E402
     matches_any_glob,
     parse_simple_yaml,
 )
+from tinyteam_roles import AutonomyMode  # noqa: E402
 
 
 class TinyTeamConfigTest(unittest.TestCase):
@@ -30,7 +31,7 @@ class TinyTeamConfigTest(unittest.TestCase):
         self.assertFalse(cfg.upstream_feedback_enabled)
         self.assertEqual(cfg.active_scope_label, "scope:current")
         self.assertEqual(cfg.backlog_scope_label, "scope:backlog")
-        self.assertEqual(cfg.autonomy.mode, "supervised")
+        self.assertEqual(cfg.autonomy.mode, AutonomyMode.SUPERVISED)
         self.assertFalse(cfg.autonomy.developer_owns_merge)
         self.assertFalse(cfg.autonomy.owner_issues_skip_pre_triage)
         self.assertEqual(cfg.autonomy.max_review_cycles, 3)
@@ -38,10 +39,18 @@ class TinyTeamConfigTest(unittest.TestCase):
         self.assertEqual(cfg.schedules, {})
 
     def test_load_dogfood_config_parses_lists_and_protected_paths(self) -> None:
-        """Dogfooding `.tinyteam.yml` loads failover chain and protected workflow paths."""
+        """Dogfooding `.tinyteam.yml` enables autonomous loop without PM/UX QA, keeping $0 budget and protected paths."""
         repo_root = Path(__file__).resolve().parents[1]
         cfg = load_config(repo_root / ".tinyteam.yml")
         self.assertEqual(cfg.project_name, "tinyteam")
+        self.assertEqual(cfg.autonomy.mode, AutonomyMode.AUTONOMOUS)
+        self.assertTrue(cfg.autonomy.developer_owns_merge)
+        self.assertTrue(cfg.autonomy.owner_issues_skip_pre_triage)
+        self.assertTrue(cfg.autonomy.continue_queue_after_merge)
+        self.assertFalse(cfg.pr_review.pm_on_user_facing)
+        self.assertEqual(cfg.pr_review.ux_qa_paths, ())
+        self.assertEqual(cfg.security.max_handoffs_per_thread, 12)
+        self.assertEqual(cfg.monthly_budget_usd, 0.0)
         self.assertIn("scripts/run_agent.py", cfg.protected_paths)
         self.assertIn("tests/**", cfg.security.pr_limit_exclude_globs)
         self.assertEqual(

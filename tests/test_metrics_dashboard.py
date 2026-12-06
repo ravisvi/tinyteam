@@ -262,6 +262,33 @@ class MetricsDashboardTest(unittest.TestCase):
         clean_pr = [{"isPullRequest": True, "state": IssueState.MERGED, "mergedAt": "2026-12-05T10:00:00Z", "labels": [], "comments": []}]
         self.assertEqual(compute_loop_health(clean_pr, max_review_cycles=0).review_cycle_cap_hits, 0)
 
+        # Updating or seeding watermarks via build_updated_dashboard_body & _parse_watermark_updates.
+        merged_wm = build_updated_dashboard_body(
+            existing,
+            "## Refreshed\n",
+            watermark_updates={WatermarkKey.CODE_QA_SHA: "def5678", WatermarkKey.PM_ISO: "2026-12-05T15:00:00Z"},
+        )
+        self.assertEqual(
+            parse_watermarks_marker(merged_wm),
+            {
+                "code_qa_sha": "def5678",
+                "pm_iso": "2026-12-05T15:00:00Z",
+                "team_tuner_iso": "2026-12-05T09:00:00Z",
+            },
+        )
+        seeded = build_updated_dashboard_body("", "## Fresh\n", watermark_updates={WatermarkKey.CODE_QA_SHA: "999abcd"})
+        self.assertEqual(parse_watermarks_marker(seeded), {"code_qa_sha": "999abcd"})
+        from update_metrics_dashboard import _parse_watermark_updates  # noqa: PLC0415
+
+        self.assertEqual(_parse_watermark_updates(["code_qa_sha=111", "team_tuner_iso=2026-12-05T00:00:00Z"]), {
+            "code_qa_sha": "111",
+            "team_tuner_iso": "2026-12-05T00:00:00Z",
+        })
+        with self.assertRaises(ValueError):
+            _parse_watermark_updates(["invalid_without_equals"])
+        with self.assertRaises(ValueError):
+            _parse_watermark_updates(["typo_key=abc"])
+
 
 if __name__ == "__main__":
     unittest.main()

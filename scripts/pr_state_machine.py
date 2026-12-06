@@ -90,15 +90,33 @@ def extract_pr_changed_files(pr: Dict[str, Any]) -> Tuple[List[str], int]:
     return paths, net_loc
 
 
-def _is_trusted_verdict_author(
+def extract_pr_production_loc(pr: Dict[str, Any], exclude_globs: Sequence[str]) -> int:
+    """Sum net additions and deletions across PR files not matching ``exclude_globs``.
+
+    Args:
+        pr: GitHub PR dictionary containing optional ``files`` list.
+        exclude_globs: Globs excluded from production-only PR size checks (e.g., tests and snapshots).
+    """
+    prod_loc = 0
+    for entry in pr.get("files", []):
+        if not isinstance(entry, dict):
+            continue
+        path = str(entry.get("path", "")).strip()
+        if path and exclude_globs and matches_any_glob(path, exclude_globs):
+            continue
+        prod_loc += int(entry.get("additions", 0)) + int(entry.get("deletions", 0))
+    return prod_loc
+
+
+def is_trusted_agent_actor(
     author: str,
     repo_owner: str,
-    trusted_bot_actors: Sequence[str],
+    trusted_bot_actors: Sequence[str] = DEFAULT_TRUSTED_BOT_ACTORS,
 ) -> bool:
     """Return True if ``author`` is ``repo_owner`` or an authorized TinyTeam bot actor.
 
     Args:
-        author: GitHub login that posted the verdict comment.
+        author: GitHub login that authored the thread or signed comment.
         repo_owner: Repository owner GitHub login.
         trusted_bot_actors: Authorized bot logins.
     """
@@ -131,7 +149,7 @@ def collect_verdicts_for_sha(
     for idx, comment in enumerate(comments):
         author = str(comment.get("author", {}).get("login", ""))
         body = str(comment.get("body", ""))
-        if not _is_trusted_verdict_author(author, repo_owner, trusted_bot_actors):
+        if not is_trusted_agent_actor(author, repo_owner, trusted_bot_actors):
             continue
         parsed = parse_verdict_marker(body)
         if parsed and parsed.sha == head_sha and detect_sender_agent(body) == parsed.agent:
@@ -296,6 +314,7 @@ def _pr_has_human_gate(
     changed_files: Sequence[str],
     net_loc: int,
     config: TinyTeamConfig,
+    production_net_loc: Optional[int] = None,
 ) -> bool:
     """Return True if ``pr`` requires explicit human approval before merge.
 
@@ -304,8 +323,9 @@ def _pr_has_human_gate(
         changed_files: Repo-relative modified file paths.
         net_loc: Total net lines changed.
         config: Loaded :class:`TinyTeamConfig`.
+        production_net_loc: Optional production-only net LOC (excluding ``pr_limit_exclude_globs``).
     """
-    risk = evaluate_pr_risk(changed_files, net_loc, config.security)
+    risk = evaluate_pr_risk(changed_files, net_loc, config.security, production_net_loc=production_net_loc)
     return (
         IssueStateLabel.NEEDS_HUMAN_APPROVAL in labels
         or any(lbl in SENSITIVE_ISSUE_LABELS for lbl in labels)
@@ -482,6 +502,7 @@ def evaluate_pr_state_machine(
     labels = [lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in pr.get("labels", [])]
     comments = pr.get("comments", [])
     changed_files, net_loc = extract_pr_changed_files(pr)
+    prod_loc = extract_pr_production_loc(pr, config.security.pr_limit_exclude_globs)
     verdicts = collect_verdicts_for_sha(comments, head_sha, repo_owner)
     last_dev_idx, _ = _latest_developer_comment(comments)
 
@@ -494,5 +515,5 @@ def evaluate_pr_state_machine(
         return stage1
     if any(verdicts[role][1] not in PASSING_REVIEW_VERDICTS for role in stage1_roles):
         return []
-    has_human_gate = _pr_has_human_gate(labels, changed_files, net_loc, config)
+    has_human_gate = _pr_has_human_gate(labels, changed_files, net_loc, config, production_net_loc=prod_loc)
     return _stage2_or_merge_dispatch(pr, verdicts, last_dev_idx, has_human_gate, config)

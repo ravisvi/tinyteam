@@ -187,6 +187,19 @@ def parse_iso_utc(raw_iso: str) -> Optional[datetime]:
         return None
 
 
+def is_pr_merged(item: Dict[str, Any]) -> bool:
+    """Return True when a GitHub Pull Request has been merged.
+
+    Args:
+        item: GitHub issue or pull request JSON dictionary.
+    """
+    return bool(
+        item.get("merged")
+        or item.get("mergedAt")
+        or str(item.get("state", "")).upper() == IssueState.MERGED
+    )
+
+
 def has_new_team_tuner_signals(
     threads: Sequence[Dict[str, Any]],
     last_tuner_iso: str,
@@ -211,13 +224,13 @@ def has_new_team_tuner_signals(
         if HumanLabel.PUSHBACK in labels or HumanLabel.OVERRIDE in labels:
             signals += 1
             continue
-        if item.get("isPullRequest") and str(item.get("state", "")).upper() == IssueState.CLOSED and not item.get("merged"):
+        if item.get("isPullRequest") and str(item.get("state", "")).upper() == IssueState.CLOSED and not is_pr_merged(item):
             signals += 1
             continue
         if _has_recent_human_comment(item, since):
             signals += 1
             continue
-        if item.get("isPullRequest") and updated and updated <= stall_cutoff:
+        if item.get("isPullRequest") and str(item.get("state", "")).upper() == IssueState.OPEN and updated and updated <= stall_cutoff:
             signals += 1
     return signals
 
@@ -337,7 +350,7 @@ def _check_pm_eligibility(
     merged_since = sum(
         1
         for item in threads
-        if item.get("merged")
+        if is_pr_merged(item)
         and (since is None or (parse_iso_utc(str(item.get("mergedAt", ""))) or datetime.max.replace(tzinfo=timezone.utc)) > since)
     )
     if prd_changed or merged_since > 0:

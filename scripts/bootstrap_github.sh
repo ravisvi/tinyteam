@@ -63,8 +63,9 @@ create_label "priority:P2" "FBCA04" "Normal priority (improvements & minor fixes
 create_label "tinyteam:dashboard" "1D76DB" "Pinned TinyTeam telemetry & effectiveness dashboard (skipped by triager)"
 
 echo "Bootstrapping milestones on $REPO..."
+EXISTING_MILESTONES=$(gh api "repos/$REPO/milestones?state=all" --jq '.[].title')
 for title in "v0-polish" "v1-roadmap" "v2-future"; do
-  if ! gh api "repos/$REPO/milestones" --jq '.[].title' | grep -qx "$title"; then
+  if ! grep -Fqx "$title" <<< "$EXISTING_MILESTONES"; then
     gh api "repos/$REPO/milestones" -f title="$title" >/dev/null
     echo "  ✓ milestone: $title"
   else

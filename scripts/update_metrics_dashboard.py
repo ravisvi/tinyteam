@@ -23,9 +23,11 @@ from tinyteam_roles import (
     IssueStateLabel,
     IssueStateReason,
     ReviewVerdict,
+    WatermarkKey,
 )
 from work_eligibility import (
     STALL_THRESHOLD_HOURS,
+    is_pr_merged,
     parse_iso_utc,
     parse_watermarks_marker,
     upsert_watermarks_marker,
@@ -140,19 +142,6 @@ def _is_pull_request(item: Dict[str, Any]) -> bool:
     )
 
 
-def _is_pr_merged(item: Dict[str, Any]) -> bool:
-    """Return True when a GitHub Pull Request has been merged.
-
-    Args:
-        item: GitHub issue or pull request JSON dictionary.
-    """
-    return bool(
-        item.get("merged")
-        or item.get("mergedAt")
-        or str(item.get("state", "")).upper() == IssueState.MERGED
-    )
-
-
 def _detect_agent_from_labels(labels: Sequence[str]) -> Optional[AgentRole]:
     """Extract the primary authoring :class:`AgentRole` from ``agent:*`` labels.
 
@@ -202,7 +191,7 @@ def _is_human_pushback(item: Dict[str, Any], labels: Sequence[str]) -> bool:
         return True
     if str(item.get("stateReason", "")).upper() == IssueStateReason.NOT_PLANNED:
         return True
-    if _is_pull_request(item) and str(item.get("state", "")).upper() == IssueState.CLOSED and not _is_pr_merged(item):
+    if _is_pull_request(item) and str(item.get("state", "")).upper() == IssueState.CLOSED and not is_pr_merged(item):
         return True
     return False
 
@@ -299,7 +288,7 @@ def compute_loop_health(
         labels = _extract_label_names(item)
         changes_count = _count_changes_requested_verdicts(item)
         cap_hits += int(changes_count >= effective_cap)
-        if _is_pr_merged(item):
+        if is_pr_merged(item):
             merged_total += 1
             merged_revisions += changes_count
             escalated = IssueStateLabel.NEEDS_HUMAN_APPROVAL in labels or HumanLabel.OVERRIDE in labels
@@ -351,7 +340,7 @@ def aggregate_metrics(
             continue
         entry = metrics.setdefault(agent, AgentMetrics(agent=agent))
         entry.filed_count += 1
-        merged = _is_pr_merged(item)
+        merged = is_pr_merged(item)
         if IssueStateLabel.APPROVED in labels or IssueStateLabel.PR_OPEN in labels or merged:
             entry.triager_approved_count += 1
         if _is_human_pushback(item, labels):
@@ -409,14 +398,21 @@ def render_dashboard_markdown(
     return "\n".join(lines) + "\n"
 
 
-def build_updated_dashboard_body(existing_body: str, markdown: str) -> str:
-    """Merge refreshed dashboard ``markdown`` with any persisted watermarks in ``existing_body``.
+def build_updated_dashboard_body(
+    existing_body: str,
+    markdown: str,
+    watermark_updates: Optional[Dict[str, str]] = None,
+) -> str:
+    """Merge refreshed dashboard ``markdown`` with persisted and updated watermarks.
 
     Args:
         existing_body: Current body of the pinned ``tinyteam:dashboard`` GitHub issue.
         markdown: Newly rendered dashboard Markdown content.
+        watermark_updates: Optional watermark key/value updates to merge in.
     """
     watermarks = parse_watermarks_marker(existing_body)
+    if watermark_updates:
+        watermarks.update({str(k): str(v) for k, v in watermark_updates.items() if str(v).strip()})
     if not watermarks:
         return markdown
     return upsert_watermarks_marker(markdown, watermarks)
@@ -439,12 +435,17 @@ def _load_combined_github_items(items_path: Path, prs_path: str = "") -> List[Di
     return items
 
 
-def update_pinned_dashboard_issue(markdown: str, repo: str = "") -> Optional[int]:
+def update_pinned_dashboard_issue(
+    markdown: str,
+    repo: str = "",
+    watermark_updates: Optional[Dict[str, str]] = None,
+) -> Optional[int]:
     """Update (or create) the pinned ``tinyteam:dashboard`` GitHub issue while preserving watermarks.
 
     Args:
         markdown: Rendered dashboard Markdown content.
         repo: Optional ``owner/repo`` slug passed via ``--repo`` to ``gh``.
+        watermark_updates: Optional watermark key/value updates to merge into the hidden marker.
     """
     repo_flags = ["--repo", repo] if repo else []
     raw = subprocess.check_output(
@@ -460,7 +461,11 @@ def update_pinned_dashboard_issue(markdown: str, repo: str = "") -> Optional[int
     matches = json.loads(raw or "[]")
     if matches:
         issue_num = int(matches[0]["number"])
-        merged_body = build_updated_dashboard_body(str(matches[0].get("body", "")), markdown)
+        merged_body = build_updated_dashboard_body(
+            str(matches[0].get("body", "")),
+            markdown,
+            watermark_updates=watermark_updates,
+        )
         subprocess.run(
             ["gh", "issue", "edit", str(issue_num), *repo_flags, "--body-file", "-"],
             input=merged_body,
@@ -468,6 +473,7 @@ def update_pinned_dashboard_issue(markdown: str, repo: str = "") -> Optional[int
             check=True,
         )
         return issue_num
+    initial_body = build_updated_dashboard_body("", markdown, watermark_updates=watermark_updates)
     subprocess.run(
         [
             "gh", "issue", "create", *repo_flags,
@@ -475,11 +481,31 @@ def update_pinned_dashboard_issue(markdown: str, repo: str = "") -> Optional[int
             "--label", HumanLabel.DASHBOARD,
             "--body-file", "-",
         ],
-        input=markdown,
+        input=initial_body,
         text=True,
         check=True,
     )
     return None
+
+
+def _parse_watermark_updates(raw_entries: Sequence[str]) -> Dict[str, str]:
+    """Parse repeatable ``KEY=VALUE`` CLI arguments into a validated :class:`WatermarkKey` update map.
+
+    Args:
+        raw_entries: Sequence of ``KEY=VALUE`` strings from ``--set-watermark``.
+    """
+    updates: Dict[str, str] = {}
+    for entry in raw_entries:
+        if "=" not in entry:
+            raise ValueError(f"--set-watermark entry must be KEY=VALUE (got '{entry}')")
+        key, value = entry.split("=", 1)
+        clean_key = key.strip()
+        clean_val = value.strip()
+        if not clean_key or not clean_val:
+            raise ValueError(f"--set-watermark key and value must be non-empty (got '{entry}')")
+        canonical = WatermarkKey(clean_key)
+        updates[canonical.value] = clean_val
+    return updates
 
 
 def _resolve_dashboard_settings(args: argparse.Namespace) -> Tuple[float, int]:
@@ -517,9 +543,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--out", default="", help="Optional output Markdown path.")
     parser.add_argument("--update-dashboard-issue", action="store_true", help="Refresh pinned tinyteam:dashboard GitHub issue.")
     parser.add_argument("--repo", default="", help="Optional owner/repo slug when updating dashboard issue.")
+    parser.add_argument("--set-watermark", action="append", default=[], help="Watermark override formatted as KEY=VALUE.")
     args = parser.parse_args(argv)
 
     budget_usd, max_cycles = _resolve_dashboard_settings(args)
+    watermark_updates = _parse_watermark_updates(args.set_watermark)
     usage = load_usage_records(Path(args.usage_jsonl))
     items = _load_combined_github_items(Path(args.github_items), args.github_prs)
     metrics = aggregate_metrics(usage, items)
@@ -530,7 +558,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         print(markdown)
     if args.update_dashboard_issue:
-        update_pinned_dashboard_issue(markdown, repo=args.repo)
+        update_pinned_dashboard_issue(markdown, repo=args.repo, watermark_updates=watermark_updates)
     return 0
 
 

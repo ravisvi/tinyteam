@@ -19,6 +19,14 @@ scopes:
   active_label: scope:current
   backlog_label: scope:backlog
 
+autonomy:
+  # Dogfood autonomous PR review + merge loop on tinyteam (human gate remains on protected paths & oversized PRs).
+  mode: autonomous
+  owner_issues_skip_pre_triage: true
+  developer_owns_merge: true
+  continue_queue_after_merge: true
+  max_review_cycles: 3
+
 pr_review:
   # TinyTeam is a headless Python harness with no UI: skip pm and ux_qa on PRs, go straight to staff.
   pm_on_user_facing: false
@@ -28,7 +36,7 @@ pr_review:
   require_staff_lgtm_before_merge: true
 
 security:
-  max_handoffs_per_thread: 4
+  max_handoffs_per_thread: 12
   owner_only_comment_triggers: true
   require_owner_approval_for_tuner_and_external: true
   max_pr_files: 6
