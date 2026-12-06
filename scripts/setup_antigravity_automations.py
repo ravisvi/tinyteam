@@ -301,6 +301,12 @@ def build_access_grants(
             "command(gh issue comment)",
             "command(gh issue edit)",
         ])
+        if config.autonomy.developer_owns_merge:
+            grants.extend([
+                "command(gh pr merge)",
+                "command(gh pr ready)",
+                "command(git rebase)",
+            ])
     if config.adapter.startswith("android"):
         grants.append("command(./gradlew)")
     return grants
@@ -349,6 +355,7 @@ def build_automation_config(
             project_id,
             "--launch-agent",
             spec.agent,
+            "--check-first",
         ]
         if "command(agentapi)" not in grants:
             grants.append("command(agentapi)")

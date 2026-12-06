@@ -176,6 +176,23 @@ class AntigravitySetupTest(unittest.TestCase):
                 by_name["dispatcher"],
                 "CRON_TZ=America/Los_Angeles 0 0,2,4,6,8,10,12,14,15-22 * * *",
             )
+            dev_cfg = json.loads((root / "sc" / "autoapp-developer" / "sidecar.json").read_text(encoding="utf-8"))
+            self.assertIn("command(gh pr merge)", dev_cfg["agent_permissions"]["access_grants"])
+            self.assertIn("command(gh pr ready)", dev_cfg["agent_permissions"]["access_grants"])
+            self.assertIn("command(git rebase)", dev_cfg["agent_permissions"]["access_grants"])
+
+            created_proj = setup_project_automations(
+                repo_root=repo,
+                worktree_root=root / "wt",
+                sidecars_dir=root / "sc2",
+                plugin_dir=root / "pl",
+                timezone_iana="America/Los_Angeles",
+                create_worktrees=False,
+                project_id="proj-auto-1",
+            )
+            self.assertEqual(len(created_proj), 8)
+            dev_proj = json.loads((root / "sc2" / "autoapp-developer" / "sidecar.json").read_text(encoding="utf-8"))
+            self.assertIn("--check-first", dev_proj["args"])
 
     def test_all_agent_playbooks_enforce_concise_bullets_only_style(self) -> None:
         """Every default playbook in agents/*.md includes the mandatory concise bullets-only rule."""
