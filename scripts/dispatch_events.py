@@ -31,20 +31,29 @@ from setup_antigravity_automations import (
     normalize_project_slug,
     resolve_role_doc_path,
 )
-from tinyteam_cli import detect_repo_slug, needs_owner_or_queue_triage
-from tinyteam_config import (
-    PrReviewConfig,
-    SecurityConfig,
-    TinyTeamConfig,
-    load_config,
-    matches_any_glob,
+from pr_state_machine import (
+    MAX_CHAINED_STEPS_PER_TRIGGER,
+    evaluate_pr_state_machine,
+    select_stage1_pr_reviewers,
 )
+from tinyteam_cli import detect_repo_slug, needs_owner_or_queue_triage
+from tinyteam_config import SecurityConfig, TinyTeamConfig, load_config
 from tinyteam_roles import (
     AgentRole,
+    IssueStateLabel,
+    SENSITIVE_ISSUE_LABELS,
+    ScopeLabel,
     TRIAGE_SKIP_LABELS,
     TriggerSource,
-    TypeLabel,
+    WatermarkKey,
     normalize_role,
+)
+from work_eligibility import (
+    EligibilityResult,
+    SCHEDULED_SWEEP_ROLES,
+    check_sweep_role_eligibility,
+    extract_watermarks_from_threads,
+    list_changed_files_since,
 )
 
 
@@ -52,7 +61,15 @@ MAX_STORED_EVENT_IDS: int = 500
 MAX_TITLE_LENGTH: int = 72
 DEFAULT_WORKTREE_ROOT: Path = Path.home() / "Desktop" / "Projects" / ".tinyteam-worktrees"
 
-USER_FACING_TYPE_LABELS: Tuple[TypeLabel, ...] = (TypeLabel.FEATURE_REQUEST, TypeLabel.UX)
+AGENT_PR_HANDOFF_TRIGGERS: Tuple[TriggerSource, ...] = (TriggerSource.HANDOFF,)
+
+DEVELOPER_QUEUE_BLOCK_LABELS: Tuple[str, ...] = (
+    ScopeLabel.BACKLOG,
+    IssueStateLabel.IN_PROGRESS,
+    IssueStateLabel.PR_OPEN,
+    IssueStateLabel.NEEDS_HUMAN_APPROVAL,
+    *SENSITIVE_ISSUE_LABELS,
+)
 
 DEFAULT_ROLE_TASK_TITLES: Dict[AgentRole, str] = {
     AgentRole.CODE_QA: "Scheduled code audit",
@@ -64,62 +81,50 @@ DEFAULT_ROLE_TASK_TITLES: Dict[AgentRole, str] = {
     AgentRole.TEAM_TUNER: "Weekly team tuning",
 }
 
-
-def select_stage1_pr_reviewers(
-    changed_files: Sequence[str],
-    pr_labels: Sequence[str],
-    pr_review: PrReviewConfig,
-) -> List[AgentRole]:
-    """Select conditional Stage 1 PR reviewers based on changed paths and ``pr_review:`` rules.
-
-    Skips ``pm`` on non-user-facing PRs, skips ``ux_qa`` on non-UI PRs, keeps ``code_qa``
-    off routine PRs unless opted in via ``code_qa_on_pr_paths``, and never returns ``triager``.
-
-    Args:
-        changed_files: Repo-relative file paths modified in the pull request.
-        pr_labels: GitHub labels currently applied to the pull request.
-        pr_review: Loaded :class:`PrReviewConfig` policy.
-    """
-    reviewers: List[AgentRole] = []
-    if pr_review.pm_on_user_facing:
-        pm_path_match = bool(pr_review.pm_paths) and any(
-            matches_any_glob(path, pr_review.pm_paths) for path in changed_files
-        )
-        pm_label_match = not pr_review.pm_paths and any(lbl in USER_FACING_TYPE_LABELS for lbl in pr_labels)
-        if pm_path_match or pm_label_match:
-            reviewers.append(AgentRole.PM)
-    if pr_review.ux_qa_paths and any(matches_any_glob(path, pr_review.ux_qa_paths) for path in changed_files):
-        reviewers.append(AgentRole.UX_QA)
-    if pr_review.code_qa_on_pr_paths and any(
-        matches_any_glob(path, pr_review.code_qa_on_pr_paths) for path in changed_files
-    ):
-        reviewers.append(AgentRole.CODE_QA)
-    return reviewers
+SWEEP_WATERMARK_SHA_KEY: Dict[AgentRole, WatermarkKey] = {
+    AgentRole.CODE_QA: WatermarkKey.CODE_QA_SHA,
+    AgentRole.UX_QA: WatermarkKey.UX_QA_SHA,
+    AgentRole.PM: WatermarkKey.PM_SHA,
+}
 
 
 def load_dispatcher_state(state_path: Path) -> Dict[str, Any]:
-    """Load persisted dispatcher cursor and processed event IDs from ``state_path``.
+    """Load persisted dispatcher cursor, PR SHA dedup map, and watermarks from ``state_path``.
 
     Args:
         state_path: Path to ``.tinyteam-metrics/dispatcher_state.json``.
     """
     if not state_path.is_file():
-        return {"processed_ids": [], "last_checked_iso": ""}
-    return json.loads(state_path.read_text(encoding="utf-8"))
+        return {"processed_ids": [], "recent_pr_dispatches": {}, "watermarks": {}, "last_checked_iso": ""}
+    data = json.loads(state_path.read_text(encoding="utf-8"))
+    data.setdefault("processed_ids", [])
+    data.setdefault("recent_pr_dispatches", {})
+    data.setdefault("watermarks", {})
+    return data
 
 
-def save_dispatcher_state(state_path: Path, processed_ids: Sequence[str]) -> None:
-    """Persist trimmed processed event IDs and current UTC timestamp to ``state_path``.
+def save_dispatcher_state(
+    state_path: Path,
+    processed_ids: Sequence[str],
+    recent_pr_dispatches: Optional[Dict[str, str]] = None,
+    watermarks: Optional[Dict[str, str]] = None,
+) -> None:
+    """Persist trimmed processed event IDs, PR SHA dedup entries, and watermarks to ``state_path``.
 
     Args:
         state_path: Destination JSON file path.
         processed_ids: Ordered list of already-dispatched event keys.
+        recent_pr_dispatches: Optional map of ``<agent>:<pr_number>`` to last dispatched ``headRefOid``.
+        watermarks: Optional persisted sweep watermarks dictionary.
     """
     state_path.parent.mkdir(parents=True, exist_ok=True)
     deduped = list(dict.fromkeys(processed_ids))
+    pr_map = dict(list((recent_pr_dispatches or {}).items())[-MAX_STORED_EVENT_IDS:])
     payload = {
         "last_checked_iso": datetime.now(timezone.utc).isoformat(),
         "processed_ids": deduped[-MAX_STORED_EVENT_IDS:],
+        "recent_pr_dispatches": pr_map,
+        "watermarks": dict(watermarks or {}),
     }
     state_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -134,7 +139,7 @@ def build_conversation_title(
     """Format a concise, role-first sidebar conversation title without redundant project prefixes.
 
     Args:
-        agent: Canonical TinyTeam role name (e.g., ``triager``, ``pm``, ``developer``).
+        agent: Canonical TinyTeam role name (e.g., ``triager``, ``staff``, ``developer``).
         issue_number: GitHub issue or pull request number (``0`` for scheduled passes).
         is_pull_request: True when targeting a Pull Request rather than an Issue.
         issue_title: GitHub issue or PR title if known.
@@ -197,43 +202,113 @@ def _coalesce_dispatches(
     return coalesced
 
 
-def collect_pending_dispatches(
-    open_issues_and_prs: Sequence[Dict[str, Any]],
-    repo_owner: str,
-    processed_ids: Set[str],
-    security: Optional[SecurityConfig] = None,
-) -> List[Tuple[str, DispatchTarget]]:
-    """Scan open issues and PRs for untriaged new issues and unprocessed ``/<role>`` comments.
+def _is_duplicate_pr_handoff(
+    target: DispatchTarget,
+    head_sha: str,
+    recent_pr_dispatches: Dict[str, str],
+) -> bool:
+    """Return True if an agent PR handoff was already dispatched for ``(agent, pr, head_sha)``.
 
-    Multiple triggers targeting the same ``(agent, issue_number)`` within one poll (e.g., PR body
-    plus a comment on the same PR) are coalesced into a single launch so agents never double-run.
+    Direct human owner triggers and new commits advancing ``head_sha`` are never suppressed.
 
     Args:
-        open_issues_and_prs: GitHub issue/PR dicts containing ``number``, ``title``, ``author``, ``labels``, ``comments``, and ``isPullRequest``.
-        repo_owner: Repository owner GitHub login.
-        processed_ids: Set of previously handled event keys.
-        security: Optional :class:`SecurityConfig` enforcing handoff caps and comment guards.
+        target: Candidate :class:`DispatchTarget`.
+        head_sha: Current PR head commit SHA (``headRefOid``).
+        recent_pr_dispatches: Map of ``<agent>:<pr_number>`` to last dispatched commit SHA.
     """
-    sec = security or SecurityConfig()
-    raw_dispatches: List[Tuple[str, DispatchTarget]] = []
-    for item in open_issues_and_prs:
-        number = int(item["number"])
-        title = str(item.get("title", ""))
-        is_pr = bool(item.get("isPullRequest", False))
-        issue_author = str(item.get("author", {}).get("login", ""))
-        labels = [lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])]
-        comments = item.get("comments", [])
-        comment_agents_already_replied = {
-            agent
-            for c in comments
-            for agent in (detect_sender_agent(str(c.get("body", ""))),)
-            if agent is not None
-        }
+    if not target.is_pull_request or not head_sha:
+        return False
+    if target.trigger not in AGENT_PR_HANDOFF_TRIGGERS:
+        return False
+    return recent_pr_dispatches.get(f"{target.agent}:{target.issue_number}") == head_sha
 
-        # 1. Newly opened untriaged issue -> auto-dispatch triager
-        issue_key = f"issue-open:{number}"
-        if not is_pr and issue_key not in processed_ids and _should_triage_new_issue(item, labels, repo_owner):
-            target = DispatchTarget(
+
+def _should_fast_track_owner_issue(
+    item: Dict[str, Any],
+    labels: Sequence[str],
+    repo_owner: str,
+    config: Optional[TinyTeamConfig],
+) -> bool:
+    """Return True when an owner-authored non-backlog issue should skip pre-triage to ``developer``.
+
+    Args:
+        item: Open GitHub issue JSON dictionary.
+        labels: Extracted label names on the issue.
+        repo_owner: Repository owner GitHub login.
+        config: Optional loaded :class:`TinyTeamConfig`.
+    """
+    if config is None or not config.autonomy.owner_issues_skip_pre_triage:
+        return False
+    author = str(item.get("author", {}).get("login", "")).lower()
+    if author != repo_owner.lower():
+        return False
+    if any(lbl in TRIAGE_SKIP_LABELS or lbl in SENSITIVE_ISSUE_LABELS for lbl in labels):
+        return False
+    return True
+
+
+def _with_head_sha(target: DispatchTarget, head_sha: str) -> DispatchTarget:
+    """Attach ``head_sha`` to ``target`` when missing.
+
+    Args:
+        target: Candidate :class:`DispatchTarget`.
+        head_sha: PR head commit SHA string.
+    """
+    if not head_sha or target.head_sha:
+        return target
+    return DispatchTarget(
+        agent=target.agent,
+        issue_number=target.issue_number,
+        is_pull_request=target.is_pull_request,
+        trigger=target.trigger,
+        actor=target.actor,
+        instruction=target.instruction,
+        issue_title=target.issue_title,
+        absorbed_event_keys=target.absorbed_event_keys,
+        head_sha=head_sha,
+    )
+
+
+def _collect_issue_open_dispatches(
+    item: Dict[str, Any],
+    labels: Sequence[str],
+    repo_owner: str,
+    processed_ids: Set[str],
+    config: Optional[TinyTeamConfig],
+) -> List[Tuple[str, DispatchTarget]]:
+    """Collect intake or owner fast-track dispatch for a newly opened non-PR issue.
+
+    Args:
+        item: Open GitHub issue dictionary.
+        labels: Extracted label names on the issue.
+        repo_owner: Repository owner login.
+        processed_ids: Already-handled event keys.
+        config: Optional loaded :class:`TinyTeamConfig`.
+    """
+    number = int(item["number"])
+    title = str(item.get("title", ""))
+    issue_author = str(item.get("author", {}).get("login", ""))
+    fast_key = f"owner-fast-track:{number}"
+    issue_key = f"issue-open:{number}"
+    if _should_fast_track_owner_issue(item, labels, repo_owner, config):
+        if fast_key in processed_ids:
+            return []
+        return [(
+            fast_key,
+            DispatchTarget(
+                agent=AgentRole.DEVELOPER,
+                issue_number=number,
+                is_pull_request=False,
+                trigger=TriggerSource.OWNER_FAST_TRACK,
+                actor=issue_author,
+                instruction=f"Implement owner fast-tracked issue #{number}: {title}",
+                issue_title=title,
+            ),
+        )]
+    if issue_key not in processed_ids and _should_triage_new_issue(item, labels, repo_owner):
+        return [(
+            issue_key,
+            DispatchTarget(
                 agent=AgentRole.TRIAGER,
                 issue_number=number,
                 is_pull_request=False,
@@ -241,55 +316,157 @@ def collect_pending_dispatches(
                 actor=issue_author,
                 instruction=f"Triage newly opened issue #{number}: {title}",
                 issue_title=title,
-            )
-            raw_dispatches.append((issue_key, target))
+            ),
+        )]
+    return []
 
-        # 2. PR body slash commands (skip if that agent already posted a signed review comment on this PR)
-        if is_pr and item.get("body"):
-            pr_targets = route_comment_event(
-                issue_number=number,
-                is_pull_request=True,
-                comment_body=str(item.get("body", "")),
-                comment_author=issue_author,
-                issue_author=issue_author,
-                issue_labels=labels,
-                repository_owner=repo_owner,
-                max_handoffs_per_thread=sec.max_handoffs_per_thread,
-                owner_only_comment_triggers=sec.owner_only_comment_triggers,
-                require_owner_approval_for_tuner_and_external=sec.require_owner_approval_for_tuner_and_external,
-                issue_title=title,
-            )
-            for target in pr_targets:
-                key = f"pr-body:{number}:{target.agent}"
-                if key not in processed_ids and target.agent not in comment_agents_already_replied:
-                    raw_dispatches.append((key, target))
 
-        # 3. Issue & PR comments containing /<role> or /tt <role>
-        seen_bodies: List[str] = []
-        for comment in comments:
-            comment_id = str(comment.get("id") or comment.get("url") or hash(comment.get("body", "")))
-            comment_author = str(comment.get("author", {}).get("login", ""))
-            comment_body = str(comment.get("body", ""))
-            prior_handoffs = count_trailing_agent_handoffs(seen_bodies)
-            comment_targets = route_comment_event(
-                issue_number=number,
-                is_pull_request=is_pr,
-                comment_body=comment_body,
-                comment_author=comment_author,
-                issue_author=issue_author,
-                issue_labels=labels,
-                repository_owner=repo_owner,
-                prior_agent_handoffs=prior_handoffs,
-                max_handoffs_per_thread=sec.max_handoffs_per_thread,
-                owner_only_comment_triggers=sec.owner_only_comment_triggers,
-                require_owner_approval_for_tuner_and_external=sec.require_owner_approval_for_tuner_and_external,
-                issue_title=title,
+def _collect_pr_body_dispatches(
+    item: Dict[str, Any],
+    labels: Sequence[str],
+    repo_owner: str,
+    processed_ids: Set[str],
+    sec: SecurityConfig,
+    pr_dedup: Dict[str, str],
+    replied_agents: Set[AgentRole],
+) -> List[Tuple[str, DispatchTarget]]:
+    """Collect deduplicated slash-command dispatches from a Pull Request body.
+
+    Args:
+        item: Open GitHub PR dictionary.
+        labels: Extracted label names on the PR.
+        repo_owner: Repository owner login.
+        processed_ids: Already-handled event keys.
+        sec: Consolidated :class:`SecurityConfig`.
+        pr_dedup: Cross-poll ``<agent>:<pr> -> head_sha`` dedup map.
+        replied_agents: Roles that already posted a signed comment on this PR.
+    """
+    if not item.get("body"):
+        return []
+    number = int(item["number"])
+    title = str(item.get("title", ""))
+    head_sha = str(item.get("headRefOid", "")).strip()
+    issue_author = str(item.get("author", {}).get("login", ""))
+    pr_targets = route_comment_event(
+        issue_number=number,
+        is_pull_request=True,
+        comment_body=str(item.get("body", "")),
+        comment_author=issue_author,
+        issue_author=issue_author,
+        issue_labels=labels,
+        repository_owner=repo_owner,
+        max_handoffs_per_thread=sec.max_handoffs_per_thread,
+        owner_only_comment_triggers=sec.owner_only_comment_triggers,
+        require_owner_approval_for_tuner_and_external=sec.require_owner_approval_for_tuner_and_external,
+        issue_title=title,
+    )
+    results: List[Tuple[str, DispatchTarget]] = []
+    for target in pr_targets:
+        bound = _with_head_sha(target, head_sha)
+        key = f"pr-body:{number}:{bound.agent}"
+        if (
+            key not in processed_ids
+            and bound.agent not in replied_agents
+            and not _is_duplicate_pr_handoff(bound, head_sha, pr_dedup)
+        ):
+            results.append((key, bound))
+    return results
+
+
+def _collect_comment_dispatches(
+    item: Dict[str, Any],
+    labels: Sequence[str],
+    repo_owner: str,
+    processed_ids: Set[str],
+    sec: SecurityConfig,
+    pr_dedup: Dict[str, str],
+) -> List[Tuple[str, DispatchTarget]]:
+    """Collect deduplicated ``/<role>`` slash-command dispatches from issue or PR comments.
+
+    Args:
+        item: Open GitHub issue or PR dictionary.
+        labels: Extracted label names.
+        repo_owner: Repository owner login.
+        processed_ids: Already-handled event keys.
+        sec: Consolidated :class:`SecurityConfig`.
+        pr_dedup: Cross-poll ``<agent>:<pr> -> head_sha`` dedup map.
+    """
+    number = int(item["number"])
+    title = str(item.get("title", ""))
+    is_pr = bool(item.get("isPullRequest", False))
+    head_sha = str(item.get("headRefOid", "")).strip() if is_pr else ""
+    issue_author = str(item.get("author", {}).get("login", ""))
+    seen_bodies: List[str] = []
+    results: List[Tuple[str, DispatchTarget]] = []
+    for comment in item.get("comments", []):
+        comment_id = str(comment.get("id") or comment.get("url") or hash(comment.get("body", "")))
+        comment_author = str(comment.get("author", {}).get("login", ""))
+        comment_body = str(comment.get("body", ""))
+        comment_targets = route_comment_event(
+            issue_number=number,
+            is_pull_request=is_pr,
+            comment_body=comment_body,
+            comment_author=comment_author,
+            issue_author=issue_author,
+            issue_labels=labels,
+            repository_owner=repo_owner,
+            prior_agent_handoffs=count_trailing_agent_handoffs(seen_bodies),
+            max_handoffs_per_thread=sec.max_handoffs_per_thread,
+            owner_only_comment_triggers=sec.owner_only_comment_triggers,
+            require_owner_approval_for_tuner_and_external=sec.require_owner_approval_for_tuner_and_external,
+            issue_title=title,
+        )
+        seen_bodies.append(comment_body)
+        for target in comment_targets:
+            bound = _with_head_sha(target, head_sha)
+            key = f"comment:{comment_id}:{bound.agent}"
+            if key not in processed_ids and not _is_duplicate_pr_handoff(bound, head_sha, pr_dedup):
+                results.append((key, bound))
+    return results
+
+
+def collect_pending_dispatches(
+    open_issues_and_prs: Sequence[Dict[str, Any]],
+    repo_owner: str,
+    processed_ids: Set[str],
+    security: Optional[SecurityConfig] = None,
+    config: Optional[TinyTeamConfig] = None,
+    recent_pr_dispatches: Optional[Dict[str, str]] = None,
+) -> List[Tuple[str, DispatchTarget]]:
+    """Scan open issues and PRs for untriaged issues, fast-tracked owner issues, PR state transitions, and ``/<role>`` mentions.
+
+    Args:
+        open_issues_and_prs: GitHub issue/PR dicts with metadata, comments, and reviews.
+        repo_owner: Repository owner GitHub login.
+        processed_ids: Set of previously handled event keys.
+        security: Optional :class:`SecurityConfig` enforcing handoff caps and comment guards.
+        config: Optional :class:`TinyTeamConfig` enabling autonomy state machine & owner fast-track.
+        recent_pr_dispatches: Optional persisted ``<agent>:<pr> -> head_sha`` map for cross-poll dedup.
+    """
+    sec = security or (config.security if config else SecurityConfig())
+    pr_dedup = recent_pr_dispatches or {}
+    raw_dispatches: List[Tuple[str, DispatchTarget]] = []
+    for item in open_issues_and_prs:
+        is_pr = bool(item.get("isPullRequest", False))
+        head_sha = str(item.get("headRefOid", "")).strip() if is_pr else ""
+        labels = [lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])]
+        replied_agents = {
+            agent
+            for c in item.get("comments", [])
+            for agent in (detect_sender_agent(str(c.get("body", ""))),)
+            if agent is not None
+        }
+        if not is_pr:
+            raw_dispatches.extend(_collect_issue_open_dispatches(item, labels, repo_owner, processed_ids, config))
+        else:
+            if config is not None:
+                for key, target in evaluate_pr_state_machine(item, repo_owner, config, processed_ids=processed_ids):
+                    if key not in processed_ids and not _is_duplicate_pr_handoff(target, head_sha, pr_dedup):
+                        raw_dispatches.append((key, target))
+            raw_dispatches.extend(
+                _collect_pr_body_dispatches(item, labels, repo_owner, processed_ids, sec, pr_dedup, replied_agents)
             )
-            seen_bodies.append(comment_body)
-            for target in comment_targets:
-                key = f"comment:{comment_id}:{target.agent}"
-                if key not in processed_ids:
-                    raw_dispatches.append((key, target))
+        raw_dispatches.extend(_collect_comment_dispatches(item, labels, repo_owner, processed_ids, sec, pr_dedup))
     return _coalesce_dispatches(raw_dispatches)
 
 
@@ -312,7 +489,7 @@ def _should_triage_new_issue(item: Dict[str, Any], labels: Sequence[str], repo_o
 
 
 def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
-    """Fetch open issues and PRs with comments from GitHub via ``gh`` CLI (0 LLM tokens).
+    """Fetch open issues and PRs with comments, reviews, CI checks, and changed files via ``gh`` (0 tokens).
 
     Args:
         repo: GitHub ``owner/repo`` slug.
@@ -320,14 +497,14 @@ def fetch_open_threads(repo: str) -> List[Dict[str, Any]]:
     issues_raw = subprocess.check_output(
         [
             "gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "50",
-            "--json", "number,title,body,author,labels,comments",
+            "--json", "number,title,body,author,labels,comments,updatedAt",
         ],
         text=True,
     )
     prs_raw = subprocess.check_output(
         [
             "gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "30",
-            "--json", "number,title,body,author,labels,comments",
+            "--json", "number,title,body,author,labels,comments,reviews,files,headRefOid,isDraft,statusCheckRollup,mergeable,updatedAt",
         ],
         text=True,
     )
@@ -523,6 +700,118 @@ def launch_antigravity_conversation(
     }
 
 
+def collect_scheduled_sweeps(
+    repo_root: Path,
+    config: TinyTeamConfig,
+    threads: Sequence[Dict[str, Any]],
+    watermarks: Dict[str, str],
+) -> List[Dict[str, Any]]:
+    """Evaluate 0-token early-exit eligibility for periodic sweep roles (``code_qa``, ``ux_qa``, ``pm``, ``team_tuner``).
+
+    Args:
+        repo_root: Local repository root for git diff checks.
+        config: Loaded :class:`TinyTeamConfig`.
+        threads: Open/recent GitHub issues and PRs.
+        watermarks: Persisted role watermarks dictionary.
+    """
+    eligible: List[Dict[str, Any]] = []
+    for role in SCHEDULED_SWEEP_ROLES:
+        sha_key = SWEEP_WATERMARK_SHA_KEY.get(role)
+        changed = list_changed_files_since(repo_root, watermarks.get(sha_key, "")) if sha_key else []
+        res = check_sweep_role_eligibility(role, config, changed, threads, watermarks)
+        if res.should_run:
+            eligible.append(asdict(res))
+    return eligible
+
+
+def _is_buildable_approved_issue(item: Dict[str, Any]) -> bool:
+    """Return True when ``item`` is an open approved issue not blocked by queue/security labels.
+
+    Args:
+        item: GitHub issue or pull request dictionary.
+    """
+    if item.get("isPullRequest"):
+        return False
+    labels = {lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])}
+    return IssueStateLabel.APPROVED in labels and not any(lbl in DEVELOPER_QUEUE_BLOCK_LABELS for lbl in labels)
+
+
+def check_role_has_work(
+    role: AgentRole,
+    repo_root: Path,
+    config: TinyTeamConfig,
+    threads: Sequence[Dict[str, Any]],
+    owner: str,
+    state: Dict[str, Any],
+) -> EligibilityResult:
+    """Deterministically verify whether ``role`` has real work before waking an LLM (0 tokens).
+
+    Args:
+        role: Target :class:`AgentRole` to evaluate.
+        repo_root: Repository root directory.
+        config: Loaded :class:`TinyTeamConfig`.
+        threads: Open GitHub issues and PRs.
+        owner: Repository owner GitHub login.
+        state: Loaded dispatcher state dictionary.
+    """
+    watermarks = extract_watermarks_from_threads(threads, state.get("watermarks"))
+    processed = set(state.get("processed_ids", []))
+    pr_dedup = dict(state.get("recent_pr_dispatches", {}))
+    pending = collect_pending_dispatches(
+        threads,
+        owner,
+        processed,
+        security=config.security,
+        config=config,
+        recent_pr_dispatches=pr_dedup,
+    )
+    role_events = [t for _, t in pending if t.agent == role]
+    if role_events:
+        return EligibilityResult(role, True, f"{len(role_events)} pending event(s) for {role}.", len(role_events))
+    if role == AgentRole.DEVELOPER:
+        approved_count = sum(1 for item in threads if _is_buildable_approved_issue(item))
+        if approved_count > 0:
+            return EligibilityResult(role, True, f"{approved_count} approved issue(s) queued.", approved_count)
+    if role in SCHEDULED_SWEEP_ROLES:
+        sha_key = SWEEP_WATERMARK_SHA_KEY.get(role)
+        changed = list_changed_files_since(repo_root, watermarks.get(sha_key, "")) if sha_key else []
+        return check_sweep_role_eligibility(role, config, changed, threads, watermarks)
+    return EligibilityResult(role, False, f"0-token skip: no actionable work for {role}.")
+
+
+def build_dispatch_plan(
+    repo_root: Path,
+    config: TinyTeamConfig,
+    threads: Sequence[Dict[str, Any]],
+    owner: str,
+    state: Dict[str, Any],
+    include_scheduled: bool = False,
+) -> Tuple[List[Tuple[str, DispatchTarget]], List[Dict[str, Any]], Dict[str, str]]:
+    """Build a deterministic 0-token execution plan for Cloud Triggers or local dispatchers.
+
+    Args:
+        repo_root: Repository root directory.
+        config: Loaded :class:`TinyTeamConfig`.
+        threads: Open GitHub issues and PRs.
+        owner: Repository owner GitHub login.
+        state: Loaded dispatcher state dictionary.
+        include_scheduled: When True, also evaluate periodic sweep roles against watermarks.
+    """
+    processed_set: Set[str] = set(state.get("processed_ids", []))
+    pr_dedup: Dict[str, str] = dict(state.get("recent_pr_dispatches", {}))
+    watermarks = extract_watermarks_from_threads(threads, state.get("watermarks"))
+    pending = collect_pending_dispatches(
+        threads,
+        owner,
+        processed_set,
+        security=config.security,
+        config=config,
+        recent_pr_dispatches=pr_dedup,
+    )
+    sweeps = collect_scheduled_sweeps(repo_root, config, threads, watermarks) if include_scheduled else []
+    return pending, sweeps, watermarks
+
+
 def _run_serialized_poll(
     args: argparse.Namespace,
     config: TinyTeamConfig,
@@ -550,18 +839,21 @@ def _run_serialized_poll(
         owner = repo.split("/", 1)[0]
         state = load_dispatcher_state(state_path)
         processed_list: List[str] = list(state.get("processed_ids", []))
-        processed_set: Set[str] = set(processed_list)
+        pr_dedup: Dict[str, str] = dict(state.get("recent_pr_dispatches", {}))
 
         threads = fetch_open_threads(repo)
-        pending = collect_pending_dispatches(threads, owner, processed_set, security=config.security)
-        if not pending:
-            print(json.dumps({"dispatched": 0, "events": []}))
-            return 0
-
+        pending, sweeps, watermarks = build_dispatch_plan(
+            repo_root,
+            config,
+            threads,
+            owner,
+            state,
+            include_scheduled=bool(getattr(args, "include_scheduled", False)),
+        )
         output_events = []
         for key, target in pending:
             launch_info: Dict[str, Any] = {}
-            if args.launch:
+            if args.launch and not args.plan_json:
                 launch_info = launch_antigravity_conversation(
                     target=target,
                     config=config,
@@ -570,19 +862,29 @@ def _run_serialized_poll(
                     plugin_dir=plugin_dir,
                     project_id=args.project_id,
                 )
-            if args.launch or args.mark_processed:
+            if (args.launch and not args.plan_json) or args.mark_processed:
                 processed_list.append(key)
                 processed_list.extend(target.absorbed_event_keys)
+                if target.is_pull_request and target.head_sha:
+                    pr_dedup[f"{target.agent}:{target.issue_number}"] = target.head_sha
             output_events.append({"event_key": key, **asdict(target), **launch_info})
 
-        if args.launch or args.mark_processed:
-            save_dispatcher_state(state_path, processed_list)
-        print(json.dumps({"dispatched": len(output_events), "events": output_events}, indent=2))
+        if (args.launch and not args.plan_json) or args.mark_processed:
+            save_dispatcher_state(state_path, processed_list, pr_dedup, watermarks)
+
+        result: Dict[str, Any] = {
+            "dispatched": len(output_events),
+            "events": output_events,
+        }
+        if args.plan_json or args.include_scheduled:
+            result["scheduled_sweeps"] = sweeps
+            result["max_chained_steps"] = MAX_CHAINED_STEPS_PER_TRIGGER
+        print(json.dumps(result, indent=2))
         return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """CLI entrypoint polling GitHub events or directly launching a single TinyTeam agent in the sidebar.
+    """CLI entrypoint polling GitHub events, outputting Cloud Trigger plans, or launching one role.
 
     Args:
         argv: Optional CLI arguments (defaults to ``sys.argv[1:]``).
@@ -593,8 +895,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--plugin-dir", default=DEFAULT_PLUGIN_DIR)
     parser.add_argument("--project-id", default=os.environ.get("ANTIGRAVITY_PROJECT_ID", ""))
     parser.add_argument("--launch", action="store_true", help="Launch Antigravity conversations for pending events.")
+    parser.add_argument("--plan-json", action="store_true", help="Emit 0-token JSON action plan for Remote Cloud Triggers without launching local windows.")
+    parser.add_argument("--include-scheduled", action="store_true", help="Include 0-token watermark-checked periodic sweep roles in the plan.")
     parser.add_argument("--mark-processed", action="store_true", help="Record dispatched events in state cursor.")
     parser.add_argument("--launch-agent", default="", help="Directly launch one role (code_qa, ux_qa, pm, triager, staff, developer, team_tuner).")
+    parser.add_argument("--check-first", action="store_true", help="Run 0-token work eligibility check before launching --launch-agent.")
     parser.add_argument("--issue", default="", help="Optional issue/PR number for --launch-agent.")
     parser.add_argument("--instruction", default="", help="Optional directive text for --launch-agent.")
     args = parser.parse_args(argv)
@@ -609,6 +914,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         if role is None:
             raise SystemExit(f"Unknown TinyTeam role for --launch-agent: '{args.launch_agent}'")
         issue_num = int(str(args.issue).lstrip("#")) if str(args.issue).lstrip("#").isdigit() else 0
+        if args.check_first and issue_num == 0:
+            repo = detect_repo_slug(repo_root)
+            owner = repo.split("/", 1)[0]
+            state = load_dispatcher_state(repo_root / ".tinyteam-metrics" / "dispatcher_state.json")
+            elig = check_role_has_work(role, repo_root, config, fetch_open_threads(repo), owner, state)
+            if not elig.should_run:
+                print(json.dumps({"skipped": True, **asdict(elig)}))
+                return 0
         is_pr, issue_title = (False, "")
         if issue_num > 0:
             is_pr, issue_title = fetch_thread_metadata(detect_repo_slug(repo_root), issue_num)

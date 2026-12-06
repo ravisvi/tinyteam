@@ -15,7 +15,9 @@ from tinyteam_roles import (
     AgentRole,
     CORE_AGENT_ROLES,
     HumanLabel,
+    IssueState,
     IssueStateLabel,
+    IssueStateReason,
 )
 
 
@@ -88,9 +90,9 @@ def _is_human_pushback(item: Dict[str, Any], labels: Sequence[str]) -> bool:
     """
     if HumanLabel.PUSHBACK in labels or HumanLabel.OVERRIDE in labels:
         return True
-    if str(item.get("stateReason", "")).upper() == "NOT_PLANNED":
+    if str(item.get("stateReason", "")).upper() == IssueStateReason.NOT_PLANNED:
         return True
-    if item.get("isPullRequest") and str(item.get("state", "")).upper() == "CLOSED" and not item.get("merged"):
+    if item.get("isPullRequest") and str(item.get("state", "")).upper() == IssueState.CLOSED and not item.get("merged"):
         return True
     return False
 

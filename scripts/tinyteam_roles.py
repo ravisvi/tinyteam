@@ -88,6 +88,67 @@ class PullRequestReviewState(_StrEnum):
     COMMENTED = "COMMENTED"
 
 
+class IssueState(_StrEnum):
+    """GitHub Issue and Pull Request lifecycle states."""
+
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+
+
+class IssueStateReason(_StrEnum):
+    """GitHub Issue close-reason values."""
+
+    COMPLETED = "COMPLETED"
+    NOT_PLANNED = "NOT_PLANNED"
+
+
+class CheckStatus(_StrEnum):
+    """GitHub statusCheckRollup execution status values."""
+
+    COMPLETED = "COMPLETED"
+    IN_PROGRESS = "IN_PROGRESS"
+    QUEUED = "QUEUED"
+    PENDING = "PENDING"
+
+
+class CheckConclusion(_StrEnum):
+    """GitHub statusCheckRollup conclusion values."""
+
+    SUCCESS = "SUCCESS"
+    NEUTRAL = "NEUTRAL"
+    SKIPPED = "SKIPPED"
+    FAILURE = "FAILURE"
+    CANCELLED = "CANCELLED"
+    TIMED_OUT = "TIMED_OUT"
+    ACTION_REQUIRED = "ACTION_REQUIRED"
+    STARTUP_FAILURE = "STARTUP_FAILURE"
+
+
+PASSING_CHECK_CONCLUSIONS: Tuple[CheckConclusion, ...] = (
+    CheckConclusion.SUCCESS,
+    CheckConclusion.NEUTRAL,
+    CheckConclusion.SKIPPED,
+)
+
+
+class MergeableState(_StrEnum):
+    """GitHub Pull Request mergeability states."""
+
+    MERGEABLE = "MERGEABLE"
+    CONFLICTING = "CONFLICTING"
+    UNKNOWN = "UNKNOWN"
+
+
+class WatermarkKey(_StrEnum):
+    """Stateless sweep watermark keys persisted on ``tinyteam:dashboard`` and local state."""
+
+    CODE_QA_SHA = "code_qa_sha"
+    UX_QA_SHA = "ux_qa_sha"
+    PM_SHA = "pm_sha"
+    PM_ISO = "pm_iso"
+    TEAM_TUNER_ISO = "team_tuner_iso"
+
+
 class IssueStateLabel(_StrEnum):
     """GitHub lifecycle state labels used by TinyTeam."""
 
