@@ -172,7 +172,7 @@ def are_pr_checks_green(pr: Dict[str, Any]) -> bool:
     return True
 
 
-def _parse_iso_utc(raw_iso: str) -> Optional[datetime]:
+def parse_iso_utc(raw_iso: str) -> Optional[datetime]:
     """Parse an ISO-8601 UTC timestamp string into an aware :class:`datetime`.
 
     Args:
@@ -199,13 +199,13 @@ def has_new_team_tuner_signals(
         last_tuner_iso: Last ``team_tuner`` UTC ISO timestamp watermark.
         now_utc: Optional current UTC time for deterministic testing.
     """
-    since = _parse_iso_utc(last_tuner_iso)
+    since = parse_iso_utc(last_tuner_iso)
     now = now_utc or datetime.now(timezone.utc)
     stall_cutoff = now - timedelta(hours=STALL_THRESHOLD_HOURS)
     signals = 0
     for item in threads:
         labels = [lbl["name"] if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels", [])]
-        updated = _parse_iso_utc(str(item.get("updatedAt", "")))
+        updated = parse_iso_utc(str(item.get("updatedAt", "")))
         if since and updated and updated <= since:
             continue
         if HumanLabel.PUSHBACK in labels or HumanLabel.OVERRIDE in labels:
@@ -234,7 +234,7 @@ def _has_recent_human_comment(item: Dict[str, Any], since: Optional[datetime]) -
         author = str(comment.get("author", {}).get("login", "")).lower()
         if not author or author.endswith("[bot]") or detect_sender_agent(body) is not None:
             continue
-        created = _parse_iso_utc(str(comment.get("createdAt", "")))
+        created = parse_iso_utc(str(comment.get("createdAt", "")))
         if since is None or created is None or created > since:
             return True
     return False
@@ -333,12 +333,12 @@ def _check_pm_eligibility(
     if changed_files is None:
         return EligibilityResult(AgentRole.PM, True, "Initial pm PRD sync needed.", 1)
     prd_changed = any(matches_any_glob(p, (config.prd_path, *config.pr_review.pm_paths)) for p in changed_files)
-    since = _parse_iso_utc(watermarks.get(WatermarkKey.PM_ISO, ""))
+    since = parse_iso_utc(watermarks.get(WatermarkKey.PM_ISO, ""))
     merged_since = sum(
         1
         for item in threads
         if item.get("merged")
-        and (since is None or (_parse_iso_utc(str(item.get("mergedAt", ""))) or datetime.max.replace(tzinfo=timezone.utc)) > since)
+        and (since is None or (parse_iso_utc(str(item.get("mergedAt", ""))) or datetime.max.replace(tzinfo=timezone.utc)) > since)
     )
     if prd_changed or merged_since > 0:
         return EligibilityResult(AgentRole.PM, True, "PRD or user-facing shipped work changed.", max(1, merged_since))

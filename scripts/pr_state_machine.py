@@ -29,7 +29,7 @@ from tinyteam_roles import (
     TriggerSource,
     TypeLabel,
 )
-from work_eligibility import are_pr_checks_green
+from work_eligibility import are_pr_checks_green, parse_iso_utc
 
 
 USER_FACING_TYPE_LABELS: Tuple[TypeLabel, ...] = (TypeLabel.FEATURE_REQUEST, TypeLabel.UX)
@@ -147,23 +147,8 @@ def _latest_developer_comment(comments: Sequence[Dict[str, Any]]) -> Tuple[int, 
     """
     for idx in range(len(comments) - 1, -1, -1):
         if detect_sender_agent(str(comments[idx].get("body", ""))) == AgentRole.DEVELOPER:
-            return idx, _parse_iso(str(comments[idx].get("createdAt", "")))
+            return idx, parse_iso_utc(str(comments[idx].get("createdAt", "")))
     return -1, None
-
-
-def _parse_iso(raw_iso: str) -> Optional[datetime]:
-    """Parse an ISO-8601 timestamp string into an aware :class:`datetime`, or ``None``.
-
-    Args:
-        raw_iso: Raw timestamp string.
-    """
-    cleaned = raw_iso.strip()
-    if not cleaned:
-        return None
-    try:
-        return datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def _owner_review_signal(
@@ -190,7 +175,7 @@ def _owner_review_signal(
     number = int(pr["number"])
     title = str(pr.get("title", ""))
     review_id = str(latest.get("id") or latest.get("submittedAt") or head_sha or number)
-    submitted_at = _parse_iso(str(latest.get("submittedAt", "")))
+    submitted_at = parse_iso_utc(str(latest.get("submittedAt", "")))
     if state == PullRequestReviewState.APPROVED:
         key = f"owner-approve:{number}:{review_id}"
         if key in processed_ids:

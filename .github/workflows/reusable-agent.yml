@@ -83,8 +83,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TINYTEAM_PAT || github.token }}
         run: |
-          gh issue list --state all --limit 100 --json number,state,stateReason,labels,comments > /tmp/issues.json || echo "[]" > /tmp/issues.json
+          gh issue list --state all --limit 100 --json number,state,stateReason,labels,comments,updatedAt,createdAt > /tmp/issues.json || echo "[]" > /tmp/issues.json
+          gh pr list --state all --limit 100 --json number,state,mergedAt,labels,comments,updatedAt,createdAt,headRefOid > /tmp/prs.json || echo "[]" > /tmp/prs.json
           python3 .tinyteam-harness/scripts/update_metrics_dashboard.py \
+            --config "${{ inputs.config_path }}" \
             --usage-jsonl .tinyteam-metrics/usage.jsonl \
             --github-items /tmp/issues.json \
-            --budget-usd 5.0 >> "$GITHUB_STEP_SUMMARY"
+            --github-prs /tmp/prs.json \
+            --update-dashboard-issue >> "$GITHUB_STEP_SUMMARY"
